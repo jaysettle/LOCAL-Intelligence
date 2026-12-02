@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.1 — it knows which model it is
+
+The system prompt now names the model and the Ollama server, so "what model is this?" gets an
+answer instead of a hunt through log files.
+
+
 ## 0.14.0 — /remote: continue the session from your phone
 
 `/remote` hands the running session to a web page on your phone: type, or hold the mic button
