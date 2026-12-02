@@ -52,6 +52,24 @@ def encode_images(paths: Optional[List[str]]) -> List[str]:
     return encode_user_images(paths)[0]
 
 
+# What the last model call reported, for the status line: how full the context
+# is (prompt + reply tokens, cached ones included) and generation speed.
+USAGE: Dict[str, Any] = {"ctx_tokens": None, "tok_per_s": None}
+
+
+def _record_usage(chunk: Dict) -> None:
+    try:
+        prompt = int(chunk.get("prompt_eval_count") or 0)
+        out = int(chunk.get("eval_count") or 0)
+        if prompt or out:
+            USAGE["ctx_tokens"] = prompt + out
+        dur = int(chunk.get("eval_duration") or 0)
+        if out > 1 and dur > 0:
+            USAGE["tok_per_s"] = out / (dur / 1e9)
+    except (TypeError, ValueError):
+        pass
+
+
 def _parse_args(raw) -> Dict:
     if isinstance(raw, dict):
         return raw
@@ -333,6 +351,7 @@ def _run_turn(
                     tool_calls.append({"name": fn.get("name", ""), "args": _parse_args(fn.get("arguments"))})
 
                 if chunk.get("done"):
+                    _record_usage(chunk)
                     break
         except Exception as e:
             yield ("error", f"Stream interrupted: {e}")

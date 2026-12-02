@@ -68,11 +68,22 @@ DEFAULTS: Dict[str, Any] = {
     "allow_model_skills": True,
     # Safety: none | writes | all  (which tool categories need y/n approval)
     "approve": "none",
+    # Voice mode (/voice, /voice auto). Needs: pip install "local-intelligence[voice]".
+    "voice_stt_model": "auto",       # faster-whisper model: auto = small.en on GPU, base.en on CPU
+    "voice_stt_device": "auto",      # auto | cuda | cpu
+    "voice_language": "en",
+    "voice_input_device": None,      # microphone name or index; None = system default
+    "voice_tts": "auto",             # auto = the OS voice (SAPI / say / espeak)
+    "voice_tts_voice": None,         # e.g. "Microsoft Zira Desktop", "Samantha"
+    "voice_tts_rate": None,          # Windows -10..10; macOS/Linux words per minute
+    "voice_silence_ms": 800,         # /voice auto: this long a pause ends what you said
+    "voice_vad_aggressiveness": 2,   # 0-3: higher ignores more background noise
+    "voice_max_spoken_chars": 600,   # longer answers are cut short; the screen has the rest
     # Optional smaller model for internal utility calls (compaction, titles)
     "fast_model": None,
     # Interactive status line (below the input): shows folder + live GPU/CPU/VRAM
     "status_line": True,
-    "status_segments": ["folder", "gpu", "vram", "cpu", "model"],
+    "status_segments": ["folder", "gpu", "vram", "cpu", "ctx", "model"],
     "status_refresh": 0.5,
     # Experimental live REPL (type-ahead queue + Esc-cancel + live status line).
     # Off by default: the simple line-by-line reader is the reliable default.
