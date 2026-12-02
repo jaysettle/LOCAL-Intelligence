@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.15.2 — phone conversation keeps listening; answers arrive sooner
+
+- After an answer the phone stopped hearing you until 💬 was turned off and on: on iPhone,
+  playing the answer can suspend the page's audio context or stop the mic delivering sound. The
+  page now asks iOS for a record-and-play audio session, and a watchdog rebuilds the microphone
+  after every answer and whenever sound stops arriving — what the off/on did by hand.
+- Spoken sentences are sent as AAC instead of WAV: an 11 s sentence is 70 KB instead of 530 KB.
+- While it speaks, the page shows how long the computer took to make the voice
+  ("voice 1.2s per 9s"), to tell a slow computer from a slow connection.
+
+
 ## 0.15.1 — hear the answers on an iPhone
 
 - Spoken answers play through an `<audio>` element instead of Web Audio, which an iPhone's
