@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.12.0 — voice answers start right away
+
+**Spoken while it's written.** `/voice auto` used to wait for the whole answer, then start a
+speech process (on Windows, PowerShell alone takes about a second). Now each sentence is spoken
+as soon as it's finished, and Windows keeps one SAPI process running for the whole voice session.
+
+**Short spoken answers.** Each utterance asks for one to three plain sentences unless you ask
+for detail (`voice_reply_style`; empty turns it off). On Qwen3.8-27B on an M4 MacBook Air:
+"why is the sky blue" went from 35 s of markdown to 10 s.
+
+**Warm-up.** At startup gemma has Ollama read the system prompt (~4,000 tokens with the tool
+list) in the background, so the first answer no longer waits ~90 s for it (`warm_up: false` to
+turn off).
+
+**Hybrid models (Qwen3.5+/3.8): use `num_batch 128`.** Their recurrent layers can only rewind
+to checkpoints saved at batch boundaries, so with the default 512 every new question re-read up
+to ~500 tokens of the prompt: 13 s on the MacBook Air, against 3.5 s with 128 — with no loss in
+cold prompt speed. Set it in the model's Modelfile (`PARAMETER num_batch 128`).
+
+
 ## 0.11.1 — readable in Windows PowerShell
 
 Windows PowerShell paints its background with the console's dark-magenta colour, so anything rich

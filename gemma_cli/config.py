@@ -78,11 +78,16 @@ DEFAULTS: Dict[str, Any] = {
     "voice_tts_rate": None,          # Windows -10..10; macOS/Linux words per minute
     "voice_silence_ms": 800,         # /voice auto: this long a pause ends what you said
     "voice_vad_aggressiveness": 2,   # 0-3: higher ignores more background noise
-    "voice_max_spoken_chars": 600,   # longer answers are cut short; the screen has the rest
+    "voice_max_spoken_chars": 600,
+    # /voice auto asks for short spoken answers (sent with each utterance); "" turns it off.
+    "voice_reply_style": "Spoken conversation: answer in one to three short sentences of plain "
+                         "speech, no markdown or lists, unless I ask for detail or the task needs tools.",   # longer answers are cut short; the screen has the rest
     # Optional smaller model for internal utility calls (compaction, titles)
     "fast_model": None,
     # Interactive status line (below the input): shows folder + live GPU/CPU/VRAM
     "status_line": True,
+    # Have Ollama read the system prompt at startup, so the first answer starts sooner.
+    "warm_up": True,
     "status_segments": ["folder", "gpu", "vram", "cpu", "ctx", "model"],
     "status_refresh": 0.5,
     # Experimental live REPL (type-ahead queue + Esc-cancel + live status line).

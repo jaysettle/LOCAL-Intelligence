@@ -87,64 +87,129 @@ def pick_engine(choice: str = "auto") -> Optional[str]:
     return None
 
 
-class Speaker:
+_PS_LOOP = (
+    "[Console]::InputEncoding = [Text.Encoding]::UTF8; "
+    "Add-Type -AssemblyName System.Speech; "
+    "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+    "{voice}{rate}"
+    "while (($l = [Console]::In.ReadLine()) -ne $null) {{ "
+    "if ($l) {{ $s.Speak($l) }}; [Console]::Out.WriteLine('.'); [Console]::Out.Flush() }}"
+)
+
+
+class SpeechQueue:
+    """Says sentences one after another as they arrive, on a background thread,
+    so the first sentence of an answer is spoken while the rest is still being
+    written.
+
+    Windows keeps one PowerShell/SAPI process running for the whole voice
+    session (starting PowerShell takes about a second, too slow per sentence);
+    it reads a line, speaks it and answers "." when done. macOS and Linux start
+    `say` / espeak per sentence, which is quick. stop() empties the queue and
+    cuts off the sentence being spoken.
+    """
+
     def __init__(self, engine: str = "auto", voice: Optional[str] = None, rate: Optional[int] = None):
+        import queue
+        import threading
+
         self.engine = pick_engine(engine)
         self.cmd = build_command(self.engine, voice, rate) if self.engine else None
-        self._proc: Optional[subprocess.Popen] = None
+        self._voice, self._rate = voice, rate
+        self._q: "queue.Queue[str]" = queue.Queue()
+        self._lock = threading.Lock()
+        self._proc: Optional[subprocess.Popen] = None   # the sentence being spoken (say/espeak)
+        self._ps: Optional[subprocess.Popen] = None     # the long-running SAPI process
+        self._gen = 0                                   # bumped by stop(): drop what was queued
+        if self.cmd:
+            if self.engine == "sapi":
+                self._start_ps()
+            threading.Thread(target=self._worker, daemon=True, name="gemma-speech").start()
 
     @property
     def available(self) -> bool:
         return self.cmd is not None
 
-    def speak(self, text: str) -> None:
-        """Start reading `text`; returns immediately."""
-        self.stop()
-        debug(f"speak engine={self.engine} chars={len(text)} cmd={self.cmd}")
-        if not self.cmd or not text.strip():
-            return
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
-        self._started = time.monotonic()
-        self._proc = subprocess.Popen(
-            self.cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE, creationflags=flags,
+    def _start_ps(self) -> None:
+        ps = self.cmd[0]
+        script = _PS_LOOP.format(
+            voice=f"$s.SelectVoice({_ps_quote(self._voice)}); " if self._voice else "",
+            rate=f"$s.Rate = {int(self._rate)}; " if self._rate is not None else "",
         )
+        self._ps = subprocess.Popen(
+            [ps, "-NoProfile", "-NonInteractive", "-Command", script],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+
+    def say(self, sentence: str) -> None:
+        if self.cmd and sentence and sentence.strip():
+            self._q.put((self._gen, " ".join(sentence.split())))
+
+    def busy(self) -> bool:
+        return self._q.unfinished_tasks > 0   # queued, or being said right now
+
+    def wait(self, timeout: float = 60.0) -> None:
+        end = time.monotonic() + timeout
+        while self.busy() and time.monotonic() < end:
+            time.sleep(0.05)
+
+    def _speak_one(self, sentence: str) -> None:
+        if self.engine == "sapi":
+            with self._lock:
+                if self._ps is None or self._ps.poll() is not None:
+                    self._start_ps()
+                ps = self._ps
+            try:
+                ps.stdin.write((sentence + "\n").encode("utf-8"))
+                ps.stdin.flush()
+                ps.stdout.readline()          # "." once it has been said (or "" if killed)
+            except (OSError, ValueError):
+                pass
+            return
+        with self._lock:
+            self._proc = subprocess.Popen(self.cmd, stdin=subprocess.PIPE,
+                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            proc = self._proc
         try:
-            self._proc.stdin.write(text.encode("utf-8"))
-            self._proc.stdin.close()
+            proc.stdin.write(sentence.encode("utf-8"))
+            proc.stdin.close()
         except OSError:
             pass
+        proc.wait()
 
-    def is_speaking(self) -> bool:
-        if self._proc is None:
-            return False
-        code = self._proc.poll()
-        if code is not None and not getattr(self, "_logged_exit", False):
-            self._logged_exit = True
-            err = b""
-            try:
-                err = self._proc.stderr.read() or b""
-            except Exception:
-                pass
-            debug(f"speech ended exit={code} after {time.monotonic() - self._started:.1f}s "
-                  f"stderr={err.decode('utf-8', 'ignore').strip()[:300]!r}")
-        return code is None
+    def _worker(self) -> None:
+        while True:
+            gen, sentence = self._q.get()
+            if gen == self._gen:
+                started = time.monotonic()
+                try:
+                    self._speak_one(sentence)
+                except Exception as e:
+                    debug(f"speech failed: {e!r}")
+                debug(f"said {len(sentence)} chars in {time.monotonic() - started:.1f}s")
+            self._q.task_done()
 
     def stop(self) -> None:
-        if self.is_speaking():
-            debug(f"speech stopped early after {time.monotonic() - self._started:.1f}s")
-            self._proc.terminate()
+        """Drop everything queued and cut off the current sentence."""
+        self._gen += 1
+        with self._lock:
+            for p in (self._proc, self._ps if self.busy() else None):   # an idle SAPI process stays
+                if p is not None and p.poll() is None:
+                    p.kill()
+            if self._ps is not None and self._ps.poll() is not None:
+                self._ps = None
+        while True:
             try:
-                self._proc.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                self._proc.kill()
-        self._proc = None
-        self._logged_exit = False
+                self._q.get_nowait()
+            except Exception:
+                break
+            self._q.task_done()
 
-    def say_and_wait(self, text: str) -> None:
-        self.speak(text)
-        if self._proc is not None:
+    def close(self) -> None:
+        self.stop()
+        if self._ps is not None:
             try:
-                self._proc.wait(timeout=60)
-            except subprocess.TimeoutExpired:
-                self.stop()
+                self._ps.kill()
+            except Exception:
+                pass
