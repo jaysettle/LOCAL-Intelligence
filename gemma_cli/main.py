@@ -261,6 +261,7 @@ _HELP = (
     "/check — have the model review its last answer against the tool results\n"
     "/voice — push-to-talk: hold SPACE and talk, Enter sends what you said\n"
     "/voice auto — hands-free: talk, pause, and the answer is read aloud (Esc leaves)\n"
+    "/remote — continue this session from your phone (a link + QR code; Enter takes it back)\n"
     "/exit — quit    (while answering: Esc stops it, typing queues the next)[/dim]"
 )
 
@@ -510,6 +511,8 @@ def _handle_command(line, cfg, messages, console, session_path):
             return ("handled", None, None)
         return ("run", prompt_text, [path])
 
+    if cmd == "/remote":
+        return ("remote", None, None)
     if cmd == "/voice":
         mode = parts[1].lower() if len(parts) > 1 else "ptt"
         if mode not in ("ptt", "auto"):
@@ -685,6 +688,13 @@ def _repl_plain(cfg, messages, console, renderer, session_path, approver=None) -
                 save_session(session_path, messages, cfg["model"])
             elif action == "voice":
                 _run_voice(ptext, cfg, messages, console, renderer, session_path, approver)
+            elif action == "remote":
+                from .remote import run_remote
+                run_remote(cfg, console, messages,
+                           save=lambda: save_session(session_path, messages, cfg["model"]),
+                           render=lambda events, appr: _render_turn(cfg, messages, console, renderer,
+                                                                    events, approver=appr),
+                           approver=approver)
             continue
         _run_once(cfg, messages, console, renderer, line, approver=approver)
         save_session(session_path, messages, cfg["model"])
@@ -916,8 +926,8 @@ def _repl_interactive(cfg, messages, console, renderer, session_path, approver=N
                     break
                 if action == "run":
                     enqueue(ptext, imgs)
-                elif action == "voice":
-                    print("voice mode runs in the standard prompt - start gemma without --live", flush=True)
+                elif action in ("voice", "remote"):
+                    print(f"/{action} runs in the standard prompt - start gemma without --live", flush=True)
                 elif action == "per_item":
                     if state["busy"]:
                         print(f"queued ({work.qsize() + 1})", flush=True)
