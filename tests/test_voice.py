@@ -210,3 +210,54 @@ def test_prompt_line_shows_folder_model_and_context():
     assert "/work/proj" in line and "qwen3.8-uncensored" in line and ":latest" not in line
     assert "(32K)" in line and "thinking off" in line
     assert "28%" in line and "███" in line and "9.2K/32K" in line and "5.0 tok/s" in line
+
+
+# --- speaking while the answer is written --------------------------------------
+
+def _stream(md, step=3, max_chars=600):
+    from gemma_cli.voice.speakable import SentenceStream
+    s, out = SentenceStream(max_chars), []
+    for i in range(0, len(md), step):
+        out += s.feed(md[i:i + step])
+    return out + s.finish()
+
+
+def test_sentences_come_out_before_the_line_ends():
+    from gemma_cli.voice.speakable import SentenceStream
+    s = SentenceStream()
+    assert s.feed("The sky is blue. It sc") == ["The sky is blue."]
+    assert s.feed("atters light.") == []          # last sentence: wait for more
+    assert s.finish() == ["It scatters light."]
+
+
+def test_stream_skips_code_and_tables_and_says_so():
+    md = "Here you go.\n```py\nprint('x')\n```\n| a | b |\n|---|---|\nAll set."
+    assert _stream(md) == ["Here you go.", "All set.", ON_SCREEN]
+
+
+def test_stream_strips_markdown_like_to_speech():
+    assert _stream("## Done\n- Edited **`C:\\x\\y\\app.py`**\n") == ["Done.", "Edited app.py."]
+
+
+def test_stream_respects_the_budget():
+    out = _stream(" ".join(f"Sentence {i} is here." for i in range(50)), max_chars=60)
+    assert out[-1] == ON_SCREEN and sum(len(x) for x in out[:-1]) <= 60
+
+
+def test_speech_queue_without_an_engine_is_quiet():
+    q = tts.SpeechQueue("nonsense")
+    q.say("hello")
+    assert not q.available and not q.busy()
+
+
+def test_voice_send_appends_the_spoken_style(monkeypatch, tmp_path):
+    from rich.console import Console
+    from gemma_cli import main
+    seen = {}
+    monkeypatch.setattr(main, "_run_once", lambda cfg, m, c, r, text, approver=None, on_text=None:
+                        seen.update(text=text, on_text=on_text))
+    monkeypatch.setattr(main, "save_session", lambda *a: None)
+    from gemma_cli.voice import session as vs
+    monkeypatch.setattr(vs, "run_auto", lambda cfg, console, send: send("hi", style="be brief", on_text=print))
+    main._run_voice("auto", {"model": "m"}, [{"role": "system", "content": ""}], Console(), None, tmp_path / "s.json")
+    assert seen["text"] == "hi\n\n(be brief)" and seen["on_text"] is print

@@ -17,9 +17,9 @@ from . import deps
 from .audio import BYTES_PER_SECOND, Mic, describe_input_device
 from .endpoint import Endpointer
 from .keys import ESC, SpaceTracker, open_keys
-from .speakable import to_speech
+from .speakable import SentenceStream
 from .stt import Transcriber, peak_level
-from .tts import Speaker, debug
+from .tts import SpeechQueue, debug
 
 Send = Callable[..., str]
 
@@ -240,8 +240,9 @@ def run_auto(cfg, console, send: Send) -> None:
     if not ready:
         return
     stt, mic = ready
-    speaker = Speaker(cfg.get("voice_tts", "auto"), cfg.get("voice_tts_voice"),
-                      cfg.get("voice_tts_rate"))
+    speaker = SpeechQueue(cfg.get("voice_tts", "auto"), cfg.get("voice_tts_voice"),
+                          cfg.get("voice_tts_rate"))
+    style = cfg.get("voice_reply_style") or None
     if not speaker.available:
         console.print("[yellow]No text-to-speech found on this system[/yellow] "
                       "[dim](Linux: sudo apt install espeak-ng). Replies will be text only.[/dim]")
@@ -257,7 +258,9 @@ def run_auto(cfg, console, send: Send) -> None:
     def approver_wrap(approver):
         def wrapped(name, args):
             status.clear()
-            speaker.say_and_wait("I need your approval on screen.")
+            speaker.wait()
+            speaker.say("I need your approval on screen.")
+            speaker.wait(10)
             return approver(name, args)
         return wrapped
 
@@ -292,19 +295,33 @@ def run_auto(cfg, console, send: Send) -> None:
                 if _EXIT_PHRASES.match(text):
                     break
                 console.print(f"[bold green]>[/bold green] {text}")
+                # Sentences are spoken as the answer is written, not after it.
+                stream = SentenceStream(max_chars)
+                t0 = time.monotonic()
+                first = {"at": None}
+
+                def on_text(piece):
+                    for sentence in stream.feed(piece):
+                        if first["at"] is None:
+                            first["at"] = time.monotonic() - t0
+                        speaker.say(sentence)
+
                 with keys.suspended():
-                    reply = send(text, approver_wrap=approver_wrap)
-                spoken = to_speech(reply or "", max_chars)
-                debug(f"reply chars={len(reply or '')} spoken chars={len(spoken)} tts={speaker.available}")
-                if spoken and speaker.available:
-                    speaker.speak(spoken)
+                    reply = send(text, approver_wrap=approver_wrap, on_text=on_text, style=style)
+                for sentence in stream.finish():
+                    speaker.say(sentence)
+                debug(f"reply chars={len(reply or '')} spoken chars={stream.spoken} "
+                      f"first sentence at {first['at']} s, answer done at {time.monotonic() - t0:.1f} s "
+                      f"tts={speaker.available}")
+                if speaker.busy():
                     # Esc here only skips the reading; Esc while listening leaves.
-                    while speaker.is_speaking():
+                    while speaker.busy():
                         status.show("🔊 speaking — Space/Esc to skip")
                         k = keys.get(0.05)
                         if ESC in k or " " in k:
                             debug(f"skip key pressed: {k!r}")
                             speaker.stop()
+                            break
                     status.clear()
                     time.sleep(0.25)   # let the room go quiet before listening again
                 keys.drain()
@@ -314,6 +331,6 @@ def run_auto(cfg, console, send: Send) -> None:
         pass
     finally:
         status.clear()
-        speaker.stop()
+        speaker.close()
         mic.close()
     console.print("[dim]voice mode off[/dim]")

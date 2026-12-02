@@ -97,9 +97,25 @@ def _render_turn(cfg, messages, console, renderer, events, approver=None) -> Non
         renderer.whole_lines = prev_whole
 
 
-def _run_once(cfg, messages, console, renderer, text, images=None, approver=None) -> None:
+def _tee_text(events, on_text):
+    """Pass events through, handing each piece of answer text to on_text too."""
+    try:
+        for ev in events:
+            if ev[0] == "text":
+                try:
+                    on_text(ev[1])
+                except Exception:
+                    pass
+            yield ev
+    finally:
+        events.close()
+
+
+def _run_once(cfg, messages, console, renderer, text, images=None, approver=None, on_text=None) -> None:
     """One user turn in the plain REPL / one-shot path."""
     events = run_turn(cfg, messages, text, image_paths=images, approver=approver)
+    if on_text is not None:
+        events = _tee_text(events, on_text)
     _render_turn(cfg, messages, console, renderer, events, approver=approver)
 
 
@@ -614,9 +630,12 @@ def _run_voice(mode, cfg, messages, console, renderer, session_path, approver=No
     """/voice and /voice auto: each utterance runs as a normal turn."""
     from .voice import session as voice
 
-    def send(text, approver_wrap=None):
+    def send(text, approver_wrap=None, on_text=None, style=None):
         appr = approver_wrap(approver) if (approver and approver_wrap) else approver
-        _run_once(cfg, messages, console, renderer, text, approver=appr)
+        # The spoken-style note rides on the user message, at the END of the
+        # prompt, so Ollama's cached system prompt is still reused.
+        prompt = f"{text}\n\n({style})" if style else text
+        _run_once(cfg, messages, console, renderer, prompt, approver=appr, on_text=on_text)
         save_session(session_path, messages, cfg["model"])
         return _last_reply(messages)
 
@@ -627,6 +646,10 @@ def _repl_plain(cfg, messages, console, renderer, session_path, approver=None) -
     _banner(cfg, console)
     console.print("[dim]Type your message. /help for commands, /exit to quit.[/dim]\n")
     _preflight(cfg, console)
+    if cfg.get("warm_up", True):
+        # Ollama reads the system prompt while you type the first message.
+        from .agent import warm_up
+        warm_up(cfg, messages)
 
     show_line = bool(cfg.get("status_line", True)) and bool(getattr(console, "is_terminal", False))
     while True:

@@ -126,6 +126,44 @@ def _chat_once(cfg: Dict[str, Any], messages: List[Dict], model: str, on_token=N
     return "".join(parts)
 
 
+def warm_up(cfg: Dict[str, Any], messages: List[Dict]) -> Optional["threading.Thread"]:
+    """Have Ollama read the system prompt and tool list now, in the background.
+
+    The first turn of a session otherwise pays for it: ~4,000 tokens is ~90 s on
+    a 27B model on a laptop, before a single word of the answer. The request is
+    the one run_turn will send (same model, tools, context size, thinking flag)
+    minus the user's message, so Ollama's prompt cache then holds that prefix and
+    the real turn starts at once. Generates one token; errors are ignored.
+    """
+    import threading
+
+    if not messages or messages[0].get("role") != "system" or not cfg.get("ollama_url") or not cfg.get("model"):
+        return None
+    payload = {
+        "model": cfg["model"],
+        # Qwen's template refuses a conversation with no user message. Anything
+        # after the system prompt is irrelevant: only the shared prefix is reused.
+        "messages": [messages[0], {"role": "user", "content": "."}],
+        "tools": OLLAMA_TOOLS,
+        "stream": False,
+        "keep_alive": cfg.get("keep_alive", "30m"),
+        "options": {"num_ctx": int(cfg.get("num_ctx", 32768)), "num_predict": 1},
+    }
+    if not cfg.get("thinking", True):
+        payload["think"] = False
+    url = f"{cfg['ollama_url'].rstrip('/')}/api/chat"
+
+    def run():
+        try:
+            requests.post(url, json=payload, timeout=int(cfg.get("timeout", 600)))
+        except Exception:
+            pass
+
+    t = threading.Thread(target=run, daemon=True, name="gemma-warm-up")
+    t.start()
+    return t
+
+
 def _maybe_compact(cfg: Dict[str, Any], messages: List[Dict]) -> Optional[str]:
     """Summarize old turns when the transcript nears the context budget.
 

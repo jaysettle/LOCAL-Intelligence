@@ -136,6 +136,13 @@ voice_vad_aggressiveness: 2    # 0-3; higher ignores more background noise
 voice_max_spoken_chars: 600    # longer answers are cut at a sentence
 ```
 
+Replies in `/voice auto` are spoken sentence by sentence as they're written, and each
+utterance asks for a short spoken answer:
+
+```yaml
+voice_reply_style: "Spoken conversation: answer in one to three short sentences ..."   # "" = off
+```
+
 Voice mode uses the plain REPL (it isn't available under `--live`). `GEMMA_VOICE_DEBUG=1` writes
 `.gemma/voice-debug.log` in the working folder.
 
