@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.1 — hear the answers on an iPhone
+
+- Spoken answers play through an `<audio>` element instead of Web Audio, which an iPhone's
+  silent switch mutes; the first tap unlocks it with a silent clip.
+- `/remote` offers to install Kokoro (once) and loads it before printing the link, and says
+  which voice the phone will hear; the page header shows it too.
+
+
 ## 0.15.0 — hands-free conversation on the phone
 
 The `/remote` page gets 💬: tap it once and just talk, like `/voice auto`. A pause sends what you
