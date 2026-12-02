@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.0 — hands-free conversation on the phone
+
+The `/remote` page gets 💬: tap it once and just talk, like `/voice auto`. A pause sends what you
+said, the answer is read aloud, and it listens again. The page finds speech by loudness against
+the room's own noise floor, keeps 300 ms from before you started so the first word isn't
+clipped, and hears nothing while gemma is working or speaking, so it never answers itself.
+Answers come short and spoken, as in `/voice auto`. Tap 💬 again (or say "stop conversation")
+to end it; ■ interrupts an answer. Lists in answers now show as bullets.
+
+
 ## 0.14.2 — phone page fixes
 
 - Send and Stop no longer both show: the page's own button style was overriding `hidden`.

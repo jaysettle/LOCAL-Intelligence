@@ -243,9 +243,12 @@ def run_remote(cfg, console, messages, save: Callable[[], None],
                 if k and (ESC in k or "\r" in k or "\n" in k):
                     break
                 try:
-                    text = hub.prompts.get(timeout=0.1)
+                    item = hub.prompts.get(timeout=0.1)
                 except queue.Empty:
                     continue
+                text = item["text"]
+                style = cfg.get("voice_reply_style") if item.get("spoken") else None
+                prompt = f"{text}\n\n({style})" if style else text
                 console.print(f"[bold cyan]phone >[/bold cyan] {text}", highlight=False)
                 hub.publish({"type": "user", "text": text})
                 hub.state["busy"] = True
@@ -256,7 +259,7 @@ def run_remote(cfg, console, messages, save: Callable[[], None],
                 appr = phone_approver if approver else None
                 try:
                     with keys.suspended():
-                        render(tee(run_turn(cfg, messages, text, approver=appr, cancel=cancel)), appr)
+                        render(tee(run_turn(cfg, messages, prompt, approver=appr, cancel=cancel)), appr)
                 finally:
                     speech.finish()
                     save()
