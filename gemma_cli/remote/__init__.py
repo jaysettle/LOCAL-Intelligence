@@ -201,7 +201,13 @@ def run_remote(cfg, console, messages, save: Callable[[], None],
     hub.transcribe = _transcriber(cfg) if served else None
     hub.state["mic"] = hub.transcribe is not None
     speech = _Speech(hub, int(cfg.get("voice_max_spoken_chars", 600)))
-    threading.Thread(target=speech.load_kokoro, args=(cfg,), daemon=True).start()
+    if cfg.get("voice_tts", "auto") == "auto":
+        from ..voice.session import _offer_kokoro
+        _offer_kokoro(console)          # once; the phone's own voice is the fallback
+    with console.status("[dim]loading the voice…[/dim]"):
+        speech.load_kokoro(cfg)
+    console.print("[dim]spoken answers: " + ("Kokoro " + speech.voice.voice if speech.voice
+                  else "the phone's own voice (install Kokoro for a better one)") + "[/dim]")
 
     console.print("\n[bold]remote control on[/bold] — open this on your phone:")
     console.print(f"[bold cyan]{url}[/bold cyan]", highlight=False, soft_wrap=True)

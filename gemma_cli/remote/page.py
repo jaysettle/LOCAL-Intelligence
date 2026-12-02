@@ -127,32 +127,41 @@ function setBusy(b) {
 }
 
 // --- audio: Kokoro clips from the computer, or the phone's own voice ---------
-let actx = null, nextAt = 0, sources = [];
+// Clips play through an <audio> element, not Web Audio: on iPhone, Web Audio is
+// silenced by the ring/silent switch and media playback is not. iOS only allows
+// sound after a tap, so the first tap plays a silent clip to unlock the player.
+// The AudioContext is still created here, for the conversation mode's microphone.
+let actx = null, unlocked = false, clipQueue = [], playing = false;
+const player = new Audio();
+const SILENT = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
 function unlock() {
   if (!actx) { const C = window.AudioContext || window.webkitAudioContext; if (C) actx = new C(); }
   if (actx && actx.state === "suspended") actx.resume();
+  if (!unlocked && !playing) {
+    player.src = SILENT;
+    player.play().then(() => { unlocked = true; playNext(); }).catch(() => {});
+    if ("speechSynthesis" in window) { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }
+  }
 }
 document.addEventListener("pointerdown", unlock, { capture: true });
-let pendingSay = 0;
-async function playClip(url) {
-  if (!actx) return;
-  try {
-    const buf = await (await fetch(url)).arrayBuffer();
-    const audio = await actx.decodeAudioData(buf);
-    const src = actx.createBufferSource(); src.buffer = audio; src.connect(actx.destination);
-    nextAt = Math.max(nextAt, actx.currentTime + 0.05); src.start(nextAt); nextAt += audio.duration;
-    sources.push(src); src.onended = () => { sources = sources.filter(s => s !== src); };
-  } catch (e) {} finally { pendingSay = Math.max(0, pendingSay - 1); }
+function playNext() {
+  if (playing || !clipQueue.length) return;
+  playing = true;
+  player.src = clipQueue.shift();
+  player.play().catch(() => {
+    playing = false; clipQueue = [];
+    $("hint").textContent = "Tap anywhere on the page to allow sound.";
+  });
 }
-let sayChain = Promise.resolve();
+player.onended = player.onerror = () => { playing = false; playNext(); };
 function say(ev) {
   if (!speakOn) return;
-  if (ev.audio) { pendingSay++; sayChain = sayChain.then(() => playClip(ev.audio)); return; }
+  if (ev.audio) { clipQueue.push(ev.audio); playNext(); return; }
   if ("speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(ev.text));
 }
 function hush() {
-  sources.forEach(s => { try { s.stop(); } catch (e) {} }); sources = []; nextAt = 0;
-  sayChain = Promise.resolve(); pendingSay = 0;
+  clipQueue = []; playing = false;
+  try { player.pause(); player.removeAttribute("src"); player.load(); } catch (e) {}
   if ("speechSynthesis" in window) speechSynthesis.cancel();
 }
 $("speak").onclick = () => {
@@ -171,7 +180,8 @@ function connect() {
         log.innerHTML = ""; bot = null;
         (ev.history || []).forEach(h => h.role === "user" ? you(h.text) : botAppend(h.text) || (bot = null));
         bot = null;
-        $("folder").textContent = ev.folder || ""; $("model").textContent = ev.model || "";
+        $("folder").textContent = ev.folder || "";
+        $("model").textContent = (ev.model || "") + (ev.tts ? " · Kokoro voice" : " · phone's voice");
         micOK = !!ev.mic && !!(navigator.mediaDevices && window.MediaRecorder) && window.isSecureContext;
         $("mic").hidden = !micOK || conv; $("talk").hidden = !micOK;
         setBusy(!!ev.busy);
@@ -268,7 +278,7 @@ const PRE_MS = 300, END_MS = 900, MIN_MS = 350, MAX_MS = 30000, START_RUN = 3;
 const EXIT = /^\s*(stop|end|exit|quit)\s+(the\s+)?(conversation|voice( mode)?|listening)\W*$/i;
 
 function speakingNow() {
-  return pendingSay > 0 || sources.length > 0 || (actx && nextAt > actx.currentTime) ||
+  return playing || clipQueue.length > 0 ||
     ("speechSynthesis" in window && (speechSynthesis.speaking || speechSynthesis.pending));
 }
 function canListen() { return conv && !busy && !sending && !speakingNow() && Date.now() > quietUntil; }
