@@ -209,4 +209,4 @@ def test_prompt_line_shows_folder_model_and_context():
                                    "thinking": False}, cwd="/work/proj")
     assert "/work/proj" in line and "qwen3.8-uncensored" in line and ":latest" not in line
     assert "(32K)" in line and "thinking off" in line
-    assert "28%" in line and "9.2K/32K" in line and "5.0 tok/s" in line
+    assert "28%" in line and "███" in line and "9.2K/32K" in line and "5.0 tok/s" in line

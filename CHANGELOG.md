@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.1 — readable in Windows PowerShell
+
+Windows PowerShell paints its background with the console's dark-magenta colour, so anything rich
+printed in magenta — the model name on the new status line, and every path or `/command` it
+highlights — was invisible there. Those now use bright magenta, the folder is cyan instead of
+dark blue, and the context bar's empty part is a plain line rather than a faint shade.
+
 ## 0.11.0 — voice mode, and a status line above the prompt
 
 **`/voice`: push to talk.** Hold Space and talk; the words appear live in the terminal as you

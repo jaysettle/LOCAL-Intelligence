@@ -1,3 +1,3 @@
 """LOCAL-Intelligence — a fully local CLI AI agent (Ollama + Gemma) with filesystem, shell, document, web and vision tools."""
 
-__version__ = "0.11.0"
+__version__ = "0.11.1"
