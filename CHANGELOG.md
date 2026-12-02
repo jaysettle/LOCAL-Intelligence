@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.14.0 — /remote: continue the session from your phone
+
+`/remote` hands the running session to a web page on your phone: type, or hold the mic button
+and talk, and read (or hear) the answers there. The session keeps running on the computer — same
+folder, tools and conversation — and the terminal mirrors everything. Enter or Esc in the
+terminal takes it back.
+
+- **Reach.** The page is put on your tailnet with `tailscale serve` on one HTTPS port (8770): a
+  real certificate, so the phone's microphone works, and never on the public internet. Only that
+  port's entry is added and removed; a port already serving another site is left alone. Without
+  Tailscale it falls back to plain HTTP on the LAN, where typing and the keyboard's dictation
+  work.
+- **Access key.** The link carries a key, kept in gemma's config folder so a link saved to the
+  home screen keeps working; delete `remote-key` there to revoke every saved link.
+- **Voice.** Recordings (AAC from Safari, Opus from Chrome) are decoded with PyAV and transcribed
+  by the same faster-whisper as `/voice`; answers are spoken sentence by sentence with Kokoro audio
+  made on the computer, or the phone's own voice when Kokoro isn't installed.
+- **Approvals.** In `--approve` mode, the approve/deny buttons appear on the phone.
+- The terminal prints a QR code for the link (new dependency: `qrcode`, pure Python).
+
+
 ## 0.13.0 — a natural voice: Kokoro
 
 `/voice auto` can now speak with **Kokoro**, an 82M-parameter open speech model (Apache 2.0)

@@ -54,7 +54,7 @@ close every one and re-run.
 ### REPL commands
 
 `/paste` · `/image <path> <prompt>` · `/clear` · `/model <tag>` · `/save` · `/resume [name]` ·
-`/sessions` · `/memory [global]` · `/skills` · `/skill new <name>` · `/<skill-name>` · `/check` · `/decisions` · `/voice [auto]` · `/help` · `/exit`
+`/sessions` · `/memory [global]` · `/skills` · `/skill new <name>` · `/<skill-name>` · `/check` · `/decisions` · `/voice [auto]` · `/remote` · `/help` · `/exit`
 
 ### Pasting
 
@@ -149,6 +149,27 @@ voice_reply_style: "Spoken conversation: answer in one to three short sentences 
 
 Voice mode uses the plain REPL (it isn't available under `--live`). `GEMMA_VOICE_DEBUG=1` writes
 `.gemma/voice-debug.log` in the working folder.
+
+---
+
+## Remote control from your phone
+
+`/remote` continues the current session from your phone. gemma prints a link and a QR code; open
+it on the phone (Add to Home Screen makes it feel like an app). Type, or hold 🎙 and talk; answers
+stream in and are read aloud (🔊 toggles that). Everything still runs on the computer — the
+phone is the keyboard, microphone and speaker. Enter or Esc in the terminal takes the session
+back.
+
+The page goes on your tailnet with `tailscale serve` (HTTPS, only your own devices), on port
+8770 — needed for the phone's microphone. Without Tailscale it uses plain HTTP on the local
+network, where the mic button is hidden but typing and the keyboard's dictation work.
+
+```yaml
+remote_port: 8771         # local port of the page
+remote_https_port: 8770   # the tailnet HTTPS port
+```
+
+The link's key is stored in the config folder as `remote-key`; delete it to revoke saved links.
 
 ---
 
