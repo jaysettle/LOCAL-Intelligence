@@ -75,12 +75,65 @@ def render(segments: List[str], smp: Optional[Sample], model: str, cwd: str, sam
         elif seg == "vram" and sampling:
             if smp and smp.vram_total:
                 parts.append(f"VRAM {smp.vram_used / 1024:.1f}/{smp.vram_total / 1024:.1f}G")
+        elif seg == "ctx":
+            used = _ctx_used()
+            if used is not None:
+                parts.append(f"ctx {used * 100 // max(1, _num_ctx_now):d}%")
         elif seg == "cpu" and sampling:
             if smp and smp.cpu_pct is not None:
                 parts.append(f"CPU {smp.cpu_pct:.0f}%")
     if not sampling:
         parts.append("idle")
     return "   ".join(p for p in parts if p)
+
+
+_num_ctx_now = 32768   # set by prompt_line/StatusBar from the config
+
+
+def _ctx_used() -> Optional[int]:
+    try:
+        from .agent import USAGE
+        return USAGE.get("ctx_tokens")
+    except Exception:
+        return None
+
+
+def _k(n: int) -> str:
+    return f"{n / 1000:.1f}K" if n < 10000 else f"{n // 1000}K"
+
+
+def _bar(frac: float, width: int = 10) -> str:
+    filled = max(0, min(width, round(frac * width)))
+    return "█" * filled + "░" * (width - filled)
+
+
+def prompt_line(cfg, cwd: Optional[str] = None) -> str:
+    """Claude Code-style line shown above the plain REPL's prompt (rich markup):
+    folder │ model (context size) · thinking │ context used │ last speed."""
+    from rich.markup import escape
+    global _num_ctx_now
+    num_ctx = int(cfg.get("num_ctx", 32768) or 32768)
+    _num_ctx_now = num_ctx
+    cwd = cwd or os.getcwd()
+    model = str(cfg.get("model", "")).removesuffix(":latest")
+    think = "thinking on" if cfg.get("thinking", True) else "thinking off"
+    parts = [
+        f"[bold blue]{escape(cwd)}[/bold blue]",
+        f"[magenta]{escape(model)}[/magenta] [dim]({num_ctx // 1024}K) · {think}[/dim]",
+    ]
+    used = _ctx_used()
+    frac = (used or 0) / num_ctx
+    color = "green" if frac < 0.5 else ("yellow" if frac < 0.75 else "red")
+    parts.append(f"[{color}]{_bar(frac)} {round(frac * 100)}%[/{color}] "
+                 f"[dim]{_k(used or 0)}/{_k(num_ctx)}[/dim]")
+    try:
+        from .agent import USAGE
+        tps = USAGE.get("tok_per_s")
+    except Exception:
+        tps = None
+    if tps:
+        parts.append(f"[dim]{tps:.1f} tok/s[/dim]")
+    return "  [dim]│[/dim]  ".join(parts)
 
 
 def _stdout_is_tty() -> bool:

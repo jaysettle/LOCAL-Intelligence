@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.11.0 — voice mode, and a status line above the prompt
+
+**`/voice`: push to talk.** Hold Space and talk; the words appear live in the terminal as you
+speak, and on release they land in an editable prompt — Enter sends. faster-whisper runs locally
+(small.en on an NVIDIA GPU, base.en on the CPU, falling back to the CPU when CUDA libraries are
+missing). Windows reads the real key state, so hold-and-release is exact; macOS/Linux infer it
+from key auto-repeat and also accept tap-to-start, tap-to-stop.
+
+**`/voice auto`: hands-free conversation.** Voice activity detection (webrtcvad) finds where you
+stop talking, the text is sent, and the answer is read aloud by the system voice — SAPI on
+Windows, `say` on macOS, espeak on Linux — with no extra downloads. Only the readable part is
+spoken: code, tables and URLs are skipped, paths shortened, long answers cut at a sentence. The
+microphone is paused while the model works and while it speaks, so it never hears itself.
+
+The voice packages are optional (`[voice]` extra); the first `/voice` offers to install them.
+macOS's first microphone open often fails with PortAudio -9986, so opening retries.
+
+**Status line above the prompt.** Folder, model with context size and thinking on/off, a context
+bar with tokens used / total, and the last reply's speed — the token counts are the ones Ollama
+reports, cached prompt tokens included. The live bar during a turn gains a `ctx` segment.
+
+
 ## 0.10.0 — fast decisions: skip thinking when it isn't needed (local, or with Jev)
 
 **`decide.py`: typed decisions.** A narrow question with fixed answers — pick one, rate on a scale,

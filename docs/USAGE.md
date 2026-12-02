@@ -54,12 +54,26 @@ close every one and re-run.
 ### REPL commands
 
 `/paste` · `/image <path> <prompt>` · `/clear` · `/model <tag>` · `/save` · `/resume [name]` ·
-`/sessions` · `/memory [global]` · `/skills` · `/skill new <name>` · `/<skill-name>` · `/check` · `/decisions` · `/help` · `/exit`
+`/sessions` · `/memory [global]` · `/skills` · `/skill new <name>` · `/<skill-name>` · `/check` · `/decisions` · `/voice [auto]` · `/help` · `/exit`
 
 ### Pasting
 
 Paste a multi-line prompt and it runs as **one** prompt — the REPL gathers the whole paste before
 sending. Commands stay one per line, so a pasted `/doc-index` followed by `/check` runs both.
+
+### Status line above the prompt
+
+Before each `>` prompt the REPL prints one line: the full working folder, the model with its
+context size and whether thinking is on, how full the context is (bar, %, tokens used / total) and
+how fast the last reply was generated:
+
+```
+C:\work\proj  │  qwen3.8-uncensored (32K) · thinking off  │  ███░░░░░░░ 28% 9.2K/32K  │  5.0 tok/s
+```
+
+The token count is what Ollama reports for the last model call (prompt + reply, cached tokens
+included). The bar turns yellow at 50% and red at 75%, where older turns start being summarized.
+`status_line: false` hides it.
 
 ### Status bar
 
@@ -69,7 +83,7 @@ happening in real time.
 
 ```yaml
 status_line: true                                # off: no bar, tokens stream one by one
-status_segments: [folder, gpu, vram, cpu, model] # pick and reorder
+status_segments: [folder, gpu, vram, cpu, ctx, model] # pick and reorder
 status_refresh: 0.5                              # seconds between samples
 ```
 
@@ -88,6 +102,42 @@ lines above it. The bar is not shown with `--approve` (its y/N prompt needs the 
 
 It is experimental and can render awkwardly on some Windows consoles, which is why the plain
 line-by-line reader is the default.
+
+---
+
+## Voice
+
+Talk to it instead of typing. Needs a microphone; the first use offers to install the voice
+packages (`pip install local-intelligence[voice]`: faster-whisper, sounddevice, webrtcvad) and
+downloads a ~150 MB speech model. Speech recognition runs locally, on an NVIDIA GPU when CUDA 12
+works and on the CPU otherwise.
+
+**`/voice` — push to talk.** Hold Space and talk; the words appear live as you speak. Let go and
+the text lands in an editable prompt: fix anything, Enter sends. On macOS/Linux you can also tap
+Space to start and tap again to stop. Typing a letter or Enter instead gives a normal typed prompt
+for that turn. Esc leaves voice mode.
+
+**`/voice auto` — hands-free.** Just talk; a pause ends what you said, it's sent, and the answer
+is read aloud with the system voice (Windows SAPI, macOS `say`, espeak on Linux). Code blocks,
+tables and links are not read out — it says "the rest is on screen". Space or Esc skips the
+reading; Esc while listening, or saying "stop voice mode", leaves. If a tool needs approval, it
+says so out loud and waits for your y/N on screen.
+
+```yaml
+voice_stt_model: auto          # auto = small.en on GPU, base.en on CPU; or any faster-whisper name
+voice_stt_device: auto         # auto | cuda | cpu
+voice_language: en
+voice_input_device: null       # microphone name or index; null = system default
+voice_tts: auto                # auto | sapi | say | espeak-ng | espeak
+voice_tts_voice: null          # e.g. "Microsoft Zira Desktop", "Samantha"
+voice_tts_rate: null           # Windows -10..10; macOS/Linux words per minute
+voice_silence_ms: 800          # pause that ends an utterance in /voice auto
+voice_vad_aggressiveness: 2    # 0-3; higher ignores more background noise
+voice_max_spoken_chars: 600    # longer answers are cut at a sentence
+```
+
+Voice mode uses the plain REPL (it isn't available under `--live`). `GEMMA_VOICE_DEBUG=1` writes
+`.gemma/voice-debug.log` in the working folder.
 
 ---
 

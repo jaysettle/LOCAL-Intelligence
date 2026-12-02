@@ -49,6 +49,9 @@ gemma go
 
 That's it. It works in whatever folder you launch it from.
 
+Type `/voice` to talk instead of type (hold Space), or `/voice auto` for a spoken back-and-forth —
+see [Voice](docs/USAGE.md#voice).
+
 ---
 
 ## Update

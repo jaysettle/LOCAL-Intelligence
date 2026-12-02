@@ -243,6 +243,8 @@ _HELP = (
     "/skill edit|delete <name> — manage a skill\n"
     "/<skill-name> [extra] — run a saved skill (per-file skills run once per file)\n"
     "/check — have the model review its last answer against the tool results\n"
+    "/voice — push-to-talk: hold SPACE and talk, Enter sends what you said\n"
+    "/voice auto — hands-free: talk, pause, and the answer is read aloud (Esc leaves)\n"
     "/exit — quit    (while answering: Esc stops it, typing queues the next)[/dim]"
 )
 
@@ -492,6 +494,12 @@ def _handle_command(line, cfg, messages, console, session_path):
             return ("handled", None, None)
         return ("run", prompt_text, [path])
 
+    if cmd == "/voice":
+        mode = parts[1].lower() if len(parts) > 1 else "ptt"
+        if mode not in ("ptt", "auto"):
+            console.print("[red]usage: /voice  or  /voice auto[/red]")
+            return ("handled", None, None)
+        return ("voice", mode, None)
     if cmd == "/memory":
         return _handle_memory(parts, cfg, console)
     if cmd == "/check":
@@ -592,12 +600,42 @@ def _read_prompt(console) -> str:
     return line
 
 
+def _last_reply(messages) -> str:
+    """The final assistant text of the turn that just ran."""
+    for m in reversed(messages):
+        if m.get("role") == "user":
+            return ""
+        if m.get("role") == "assistant" and (m.get("content") or "").strip():
+            return m["content"]
+    return ""
+
+
+def _run_voice(mode, cfg, messages, console, renderer, session_path, approver=None) -> None:
+    """/voice and /voice auto: each utterance runs as a normal turn."""
+    from .voice import session as voice
+
+    def send(text, approver_wrap=None):
+        appr = approver_wrap(approver) if (approver and approver_wrap) else approver
+        _run_once(cfg, messages, console, renderer, text, approver=appr)
+        save_session(session_path, messages, cfg["model"])
+        return _last_reply(messages)
+
+    (voice.run_auto if mode == "auto" else voice.run_ptt)(cfg, console, send)
+
+
 def _repl_plain(cfg, messages, console, renderer, session_path, approver=None) -> int:
     _banner(cfg, console)
     console.print("[dim]Type your message. /help for commands, /exit to quit.[/dim]\n")
     _preflight(cfg, console)
 
+    show_line = bool(cfg.get("status_line", True)) and bool(getattr(console, "is_terminal", False))
     while True:
+        if show_line:
+            try:
+                from . import statusline
+                console.print(statusline.prompt_line(cfg), overflow="ellipsis", no_wrap=True, highlight=False)
+            except Exception:
+                pass
         try:
             line = _read_prompt(console)
         except (EOFError, KeyboardInterrupt):
@@ -622,6 +660,8 @@ def _repl_plain(cfg, messages, console, renderer, session_path, approver=None) -
             elif action == "per_item":
                 _run_per_item(cfg, messages, console, renderer, ptext, approver=approver)
                 save_session(session_path, messages, cfg["model"])
+            elif action == "voice":
+                _run_voice(ptext, cfg, messages, console, renderer, session_path, approver)
             continue
         _run_once(cfg, messages, console, renderer, line, approver=approver)
         save_session(session_path, messages, cfg["model"])
@@ -853,6 +893,8 @@ def _repl_interactive(cfg, messages, console, renderer, session_path, approver=N
                     break
                 if action == "run":
                     enqueue(ptext, imgs)
+                elif action == "voice":
+                    print("voice mode runs in the standard prompt - start gemma without --live", flush=True)
                 elif action == "per_item":
                     if state["busy"]:
                         print(f"queued ({work.qsize() + 1})", flush=True)
