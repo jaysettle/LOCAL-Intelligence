@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "local-intelligence"
-version = "0.12.0"
+version = "0.13.0"
 description = "LOCAL-Intelligence — a fully local, offline command-line AI agent with real filesystem, shell, document-reading, web-search and vision tools, powered by Ollama + Gemma."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -31,7 +31,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=7.0"]
 # /voice and /voice auto. gemma offers to install these the first time either is used.
-voice = ["numpy", "sounddevice>=0.4.6", "faster-whisper>=1.0", "webrtcvad-wheels>=2.0.11"]
+voice = ["numpy", "sounddevice>=0.4.6", "faster-whisper>=1.0", "webrtcvad-wheels>=2.0.11", "kokoro-onnx>=0.4"]
 
 [project.scripts]
 gemma = "gemma_cli.main:main"

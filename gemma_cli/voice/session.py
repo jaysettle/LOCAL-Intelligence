@@ -235,13 +235,44 @@ def run_ptt(cfg, console, send: Send) -> None:
 # /voice auto : hands-free conversation
 # ---------------------------------------------------------------------------
 
+def _offer_kokoro(console) -> None:
+    """Once: offer the natural Kokoro voice instead of the system one."""
+    from ..config import config_dir
+    from . import kokoro
+    declined = config_dir() / ".kokoro-declined"
+    if kokoro.installed() or declined.exists():
+        return
+    console.print("[yellow]A much more natural voice is available:[/yellow] Kokoro, which runs on this "
+                  f"computer [dim](about {kokoro.DOWNLOAD_MB} MB to download).[/dim]")
+    try:
+        ans = console.input("Install it? [Y/n] ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        return
+    if ans in ("", "y", "yes"):
+        if not kokoro.install(note=lambda m: console.print(f"[dim]{m}[/dim]")):
+            console.print("[red]Kokoro install failed;[/red] [dim]using the system voice.[/dim]")
+    else:
+        try:
+            declined.parent.mkdir(parents=True, exist_ok=True)
+            declined.touch()
+        except OSError:
+            pass
+        console.print("[dim]Using the system voice. Later: set voice_tts: kokoro in the config.[/dim]")
+
+
 def run_auto(cfg, console, send: Send) -> None:
     ready = _prepare(cfg, console)
     if not ready:
         return
     stt, mic = ready
-    speaker = SpeechQueue(cfg.get("voice_tts", "auto"), cfg.get("voice_tts_voice"),
-                          cfg.get("voice_tts_rate"))
+    if cfg.get("voice_tts", "auto") == "auto":
+        _offer_kokoro(console)
+    with console.status("[dim]loading the voice…[/dim]"):
+        speaker = SpeechQueue(cfg.get("voice_tts", "auto"), cfg.get("voice_tts_voice"),
+                              cfg.get("voice_tts_rate"), speed=cfg.get("voice_tts_speed"),
+                              note=lambda m: console.print(f"[dim]{m}[/dim]"))
+    if speaker.engine == "kokoro":
+        console.print(f"[dim]voice: Kokoro {speaker._kokoro.voice}[/dim]")
     style = cfg.get("voice_reply_style") or None
     if not speaker.available:
         console.print("[yellow]No text-to-speech found on this system[/yellow] "

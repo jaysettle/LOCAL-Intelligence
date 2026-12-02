@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.13.0 — a natural voice: Kokoro
+
+`/voice auto` can now speak with **Kokoro**, an 82M-parameter open speech model (Apache 2.0)
+that runs on this computer through onnxruntime — far more natural than SAPI or `say`. The first
+`/voice auto` offers to install it (the kokoro-onnx package plus a ~120 MB download into gemma's
+config folder); saying no is remembered and the system voice stays. With it installed,
+`voice_tts: auto` picks it.
+
+The int8 model is used: on an M4 MacBook Air's CPU a sentence takes about 1.2 s to make, against
+2.5 s for the full model, with little audible difference. Each sentence is made while the one
+before it is playing, so answers still start as they're written and run without gaps.
+
+`voice_tts_voice` picks the voice (default `af_heart`; also af_bella, am_michael, bf_emma,
+bm_george and more — a/b = American/British, f/m = female/male) and `voice_tts_speed` the pace.
+
+
 ## 0.12.0 — voice answers start right away
 
 **Spoken while it's written.** `/voice auto` used to wait for the whole answer, then start a

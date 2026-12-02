@@ -118,7 +118,9 @@ Space to start and tap again to stop. Typing a letter or Enter instead gives a n
 for that turn. Esc leaves voice mode.
 
 **`/voice auto` — hands-free.** Just talk; a pause ends what you said, it's sent, and the answer
-is read aloud with the system voice (Windows SAPI, macOS `say`, espeak on Linux). Code blocks,
+is read aloud. The first `/voice auto` offers **Kokoro**, a natural-sounding voice that runs on
+this computer (about 120 MB); without it, the system voice is used (Windows SAPI, macOS `say`,
+espeak on Linux). Code blocks,
 tables and links are not read out — it says "the rest is on screen". Space or Esc skips the
 reading; Esc while listening, or saying "stop voice mode", leaves. If a tool needs approval, it
 says so out loud and waits for your y/N on screen.
@@ -128,9 +130,11 @@ voice_stt_model: auto          # auto = small.en on GPU, base.en on CPU; or any 
 voice_stt_device: auto         # auto | cuda | cpu
 voice_language: en
 voice_input_device: null       # microphone name or index; null = system default
-voice_tts: auto                # auto | sapi | say | espeak-ng | espeak
-voice_tts_voice: null          # e.g. "Microsoft Zira Desktop", "Samantha"
-voice_tts_rate: null           # Windows -10..10; macOS/Linux words per minute
+voice_tts: auto                # auto (Kokoro if installed) | kokoro | system | sapi | say | espeak-ng
+voice_tts_voice: null          # Kokoro: af_heart (default), af_bella, am_michael, bf_emma, bm_george...
+                               # OS voice: "Microsoft Zira Desktop", "Samantha"
+voice_tts_speed: 1.0           # Kokoro: 0.8 slower ... 1.3 faster
+voice_tts_rate: null           # OS voice: Windows -10..10; macOS/Linux words per minute
 voice_silence_ms: 800          # pause that ends an utterance in /voice auto
 voice_vad_aggressiveness: 2    # 0-3; higher ignores more background noise
 voice_max_spoken_chars: 600    # longer answers are cut at a sentence

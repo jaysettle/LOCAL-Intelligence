@@ -77,6 +77,13 @@ def build_command(engine: str, voice: Optional[str] = None, rate: Optional[int] 
 def pick_engine(choice: str = "auto") -> Optional[str]:
     if choice and choice not in ("auto", "system"):
         return choice
+    if choice != "system":
+        try:
+            from . import kokoro
+            if kokoro.installed():
+                return "kokoro"
+        except Exception:
+            pass
     if sys.platform == "win32":
         return "sapi"
     if sys.platform == "darwin":
@@ -109,12 +116,28 @@ class SpeechQueue:
     cuts off the sentence being spoken.
     """
 
-    def __init__(self, engine: str = "auto", voice: Optional[str] = None, rate: Optional[int] = None):
+    def __init__(self, engine: str = "auto", voice: Optional[str] = None, rate: Optional[int] = None,
+                 speed: Optional[float] = None, note=None):
         import queue
         import threading
 
         self.engine = pick_engine(engine)
-        self.cmd = build_command(self.engine, voice, rate) if self.engine else None
+        self._kokoro = None
+        self._play_until = 0.0
+        if self.engine == "kokoro":
+            try:
+                from .kokoro import KokoroVoice
+                self._kokoro = KokoroVoice(voice, speed)
+                self._kokoro.load()
+                self.cmd = ["kokoro"]
+            except Exception as e:
+                debug(f"kokoro failed to load: {e!r}")
+                if note:
+                    note(f"Kokoro voice unavailable ({e}); using the system voice.")
+                self._kokoro = None
+                self.engine, voice = pick_engine("system"), None
+        if self._kokoro is None:
+            self.cmd = build_command(self.engine, voice, rate) if self.engine else None
         self._voice, self._rate = voice, rate
         self._q: "queue.Queue[str]" = queue.Queue()
         self._lock = threading.Lock()
@@ -147,14 +170,26 @@ class SpeechQueue:
             self._q.put((self._gen, " ".join(sentence.split())))
 
     def busy(self) -> bool:
-        return self._q.unfinished_tasks > 0   # queued, or being said right now
+        # queued, being made, or still playing (Kokoro plays in the background)
+        return self._q.unfinished_tasks > 0 or time.monotonic() < self._play_until
 
     def wait(self, timeout: float = 60.0) -> None:
         end = time.monotonic() + timeout
         while self.busy() and time.monotonic() < end:
             time.sleep(0.05)
 
-    def _speak_one(self, sentence: str) -> None:
+    def _speak_one(self, sentence: str, gen: int) -> None:
+        if self._kokoro is not None:
+            import sounddevice as sd
+            # Made while the previous sentence is still playing, so there's no gap.
+            audio, sr = self._kokoro.synth(sentence)
+            while time.monotonic() < self._play_until and gen == self._gen:
+                time.sleep(0.01)
+            if gen != self._gen:
+                return
+            sd.play(audio, sr)
+            self._play_until = time.monotonic() + len(audio) / sr + 0.05
+            return
         if self.engine == "sapi":
             with self._lock:
                 if self._ps is None or self._ps.poll() is not None:
@@ -184,7 +219,7 @@ class SpeechQueue:
             if gen == self._gen:
                 started = time.monotonic()
                 try:
-                    self._speak_one(sentence)
+                    self._speak_one(sentence, gen)
                 except Exception as e:
                     debug(f"speech failed: {e!r}")
                 debug(f"said {len(sentence)} chars in {time.monotonic() - started:.1f}s")
@@ -193,6 +228,13 @@ class SpeechQueue:
     def stop(self) -> None:
         """Drop everything queued and cut off the current sentence."""
         self._gen += 1
+        if self._kokoro is not None and self._play_until:
+            self._play_until = 0.0
+            try:
+                import sounddevice as sd
+                sd.stop()
+            except Exception:
+                pass
         with self._lock:
             for p in (self._proc, self._ps if self.busy() else None):   # an idle SAPI process stays
                 if p is not None and p.poll() is None:

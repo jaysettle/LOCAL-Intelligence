@@ -73,9 +73,10 @@ DEFAULTS: Dict[str, Any] = {
     "voice_stt_device": "auto",      # auto | cuda | cpu
     "voice_language": "en",
     "voice_input_device": None,      # microphone name or index; None = system default
-    "voice_tts": "auto",             # auto = the OS voice (SAPI / say / espeak)
-    "voice_tts_voice": None,         # e.g. "Microsoft Zira Desktop", "Samantha"
-    "voice_tts_rate": None,          # Windows -10..10; macOS/Linux words per minute
+    "voice_tts": "auto",             # auto = Kokoro if installed, else the OS voice (SAPI / say / espeak)
+    "voice_tts_voice": None,         # Kokoro: af_heart, af_bella, am_michael, bf_emma...; OS: "Microsoft Zira Desktop", "Samantha"
+    "voice_tts_rate": None,          # OS voice: Windows -10..10; macOS/Linux words per minute
+    "voice_tts_speed": 1.0,          # Kokoro: 0.8 slower ... 1.3 faster
     "voice_silence_ms": 800,         # /voice auto: this long a pause ends what you said
     "voice_vad_aggressiveness": 2,   # 0-3: higher ignores more background noise
     "voice_max_spoken_chars": 600,
