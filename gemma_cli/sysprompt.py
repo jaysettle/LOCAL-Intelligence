@@ -12,6 +12,7 @@ from typing import Any, Dict
 _TEMPLATE = """You are a fully local AI assistant running directly on {user}'s computer ({hostname}, {os_name}). You have real access to this machine through tools — use them for real; never simulate or invent their output.
 
 Environment facts:
+- You are the model `{model}`, served by Ollama at {server}; the program running you is LOCAL-Intelligence (the `gemma` command). When asked what model you are, say this - don't look it up.
 - The current date and time is {now}. TRUST THIS over your training data — your training data is older than today. Never guess the date.
 - Operating system: {os_name}. Your shell tool runs {shell_name} commands.
 - The current user is `{user}`; their home directory is `{home}`.
@@ -103,7 +104,12 @@ def build_system_prompt(cfg: Dict[str, Any]) -> str:
     now = datetime.now().astimezone().strftime("%A, %B %d, %Y, %I:%M %p (%Z)")
     cwd = os.getcwd()
 
+    server = str(cfg.get("ollama_url", "") or "").rstrip("/")
+    if "127.0.0.1" in server or "localhost" in server:
+        server = "this computer"
     return _TEMPLATE.format(
+        model=str(cfg.get("model", "unknown")).removesuffix(":latest"),
+        server=server or "this computer",
         now=now,
         cwd=cwd,
         cwd_listing=_dir_listing(cwd),
