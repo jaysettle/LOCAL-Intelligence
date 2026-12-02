@@ -20,6 +20,7 @@ PAGE = r"""<!doctype html>
   --bg: #14171c; --panel: #1c2027; --fg: #e7e9ee; --muted: #9aa1ad; --line: #2b3039;
   --you: #1d3557; --accent: #5b9dff; --ok: #3ccf8e; --warn: #f0a742; --bad: #ff6b5e; color-scheme: dark } }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--fg); font: 16px/1.45 -apple-system, system-ui, "Segoe UI", sans-serif;
   display: flex; flex-direction: column; }
@@ -34,6 +35,7 @@ header .model { font-size: 12px; color: var(--muted); }
 .iconbtn[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
 #log { flex: 1; overflow-y: auto; padding: 12px max(14px, env(safe-area-inset-right)) 12px max(14px, env(safe-area-inset-left));
   display: flex; flex-direction: column; gap: 10px; -webkit-overflow-scrolling: touch; }
+#log > * { flex-shrink: 0; }   /* else a long log squashes the one-line tool rows to slivers */
 .msg { max-width: 92%; padding: 9px 12px; border-radius: 14px; overflow-wrap: anywhere; }
 .msg.you { align-self: flex-end; background: var(--you); border-bottom-right-radius: 4px; white-space: pre-wrap; }
 .msg.bot { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
@@ -41,7 +43,7 @@ header .model { font-size: 12px; color: var(--muted); }
 .msg pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; overflow-x: auto; font: 13px/1.4 var(--mono); }
 .msg code { font: 0.88em var(--mono); background: var(--bg); padding: 1px 4px; border-radius: 4px; }
 .msg pre code { background: none; padding: 0; }
-.tool { align-self: flex-start; font: 12px var(--mono); color: var(--muted); padding: 2px 8px; border-left: 2px solid var(--line); max-width: 92%;
+.tool { align-self: flex-start; font: 13px/1.5 var(--mono); color: var(--muted); padding: 2px 8px; border-left: 2px solid var(--line); max-width: 92%;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tool.done { border-left-color: var(--ok); }
 .note { align-self: center; font-size: 12px; color: var(--muted); text-align: center; }
@@ -219,7 +221,14 @@ async function startRec(e) {
     rec.onstop = upload;
     rec.start();
     $("mic").classList.add("rec"); $("hint").textContent = "listening… release to send";
-  } catch (err) { $("hint").textContent = "microphone blocked: " + err.message; }
+  } catch (err) {
+    stopRec();
+    const iOS = /iPhone|iPad/.test(navigator.userAgent);
+    const safari = /Safari/.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|Brave/.test(navigator.userAgent) && !navigator.brave;
+    $("hint").textContent = (iOS && !safari)
+      ? "This browser won't share the microphone. Open the link in Safari (and allow the mic), or use the keyboard's 🎤 key."
+      : "Microphone not allowed. Allow it for this site in the browser's settings, or use the keyboard's 🎤 key.";
+  }
 }
 function stopRec(e) {
   if (e) e.preventDefault();

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.2 — phone page fixes
+
+- Send and Stop no longer both show: the page's own button style was overriding `hidden`.
+- Tool rows were squashed to thin dotted lines once the conversation filled the screen.
+- When the phone's browser refuses the microphone (on iPhone, browsers other than Safari can),
+  the page says to open the link in Safari or use the keyboard's dictation key.
+
+
 ## 0.14.1 — it knows which model it is
 
 The system prompt now names the model and the Ollama server, so "what model is this?" gets an
