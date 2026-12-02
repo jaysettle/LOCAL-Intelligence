@@ -261,3 +261,17 @@ def test_voice_send_appends_the_spoken_style(monkeypatch, tmp_path):
     monkeypatch.setattr(vs, "run_auto", lambda cfg, console, send: send("hi", style="be brief", on_text=print))
     main._run_voice("auto", {"model": "m"}, [{"role": "system", "content": ""}], Console(), None, tmp_path / "s.json")
     assert seen["text"] == "hi\n\n(be brief)" and seen["on_text"] is print
+
+
+def test_auto_engine_prefers_kokoro_only_when_installed(monkeypatch):
+    from gemma_cli.voice import kokoro
+    monkeypatch.setattr(kokoro, "installed", lambda: True)
+    assert tts.pick_engine("auto") == "kokoro"
+    assert tts.pick_engine("system") != "kokoro"
+    monkeypatch.setattr(kokoro, "installed", lambda: False)
+    assert tts.pick_engine("auto") != "kokoro"
+
+
+def test_kokoro_language_from_voice_name():
+    from gemma_cli.voice.kokoro import _lang
+    assert _lang("bf_emma") == "en-gb" and _lang("af_heart") == "en-us"
