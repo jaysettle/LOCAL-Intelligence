@@ -46,7 +46,7 @@ class Hub:
 
     def __init__(self, key: str):
         self.key = key
-        self.prompts: "queue.Queue[str]" = queue.Queue()
+        self.prompts: "queue.Queue[Dict[str, Any]]" = queue.Queue()
         self._clients: List["queue.Queue[str]"] = []
         self._lock = threading.Lock()
         self.audio: Dict[str, bytes] = {}
@@ -160,11 +160,13 @@ def _handler(hub: Hub):
                 return
             if path == "/send":
                 try:
-                    text = (json.loads(self._body() or b"{}").get("text") or "").strip()
+                    d = json.loads(self._body() or b"{}")
                 except ValueError:
-                    text = ""
+                    d = {}
+                text = (d.get("text") or "").strip()
                 if text:
-                    hub.prompts.put(text)
+                    # spoken: from hands-free conversation, so ask for a short spoken answer
+                    hub.prompts.put({"text": text, "spoken": bool(d.get("spoken"))})
                 self._json({"queued": bool(text)})
             elif path == "/stop":
                 if hub.cancel is not None:

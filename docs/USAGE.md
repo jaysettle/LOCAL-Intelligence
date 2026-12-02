@@ -156,7 +156,8 @@ Voice mode uses the plain REPL (it isn't available under `--live`). `GEMMA_VOICE
 
 `/remote` continues the current session from your phone. gemma prints a link and a QR code; open
 it on the phone (Add to Home Screen makes it feel like an app). Type, or hold 🎙 and talk; answers
-stream in and are read aloud (🔊 toggles that). Everything still runs on the computer — the
+stream in and are read aloud (🔊 toggles that). Tap 💬 for a hands-free conversation: just
+talk, pause, hear the answer, talk again (tap 💬 again or say "stop conversation" to end). Everything still runs on the computer — the
 phone is the keyboard, microphone and speaker. Enter or Esc in the terminal takes the session
 back.
 

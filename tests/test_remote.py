@@ -60,7 +60,7 @@ def test_key_required(server):
 def test_send_queues_a_prompt_and_approve_answers(server):
     hub, base = server
     _req(base + "/send", json.dumps({"text": " list files "}).encode(), hub.key)
-    assert hub.prompts.get(timeout=1) == "list files"
+    assert hub.prompts.get(timeout=1) == {"text": "list files", "spoken": False}
 
     result = {}
     t = threading.Thread(target=lambda: result.update(ok=hub.ask_approval("shell", "rm x", timeout=5)))

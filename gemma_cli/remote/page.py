@@ -61,6 +61,9 @@ textarea { flex: 1; min-width: 0; resize: none; max-height: 30vh; border: 1px so
 .round { flex: none; width: 46px; height: 46px; border-radius: 50%; border: 0; font-size: 20px; color: #fff; background: var(--accent);
   display: grid; place-items: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #mic.rec { background: var(--bad); transform: scale(1.12); }
+#talk { background: var(--panel); color: var(--fg); border: 1px solid var(--line); }
+#talk.on { background: var(--ok); color: #fff; border-color: var(--ok); }
+#talk.on.hearing { box-shadow: 0 0 0 5px color-mix(in srgb, var(--ok) 35%, transparent); }
 #stop { background: var(--bad); }
 .hint { text-align: center; font-size: 12px; color: var(--muted); padding: 0 0 4px; min-height: 1em; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -76,6 +79,7 @@ textarea { flex: 1; min-width: 0; resize: none; max-height: 30vh; border: 1px so
 <div class="hint" id="hint"></div>
 <footer>
   <textarea id="text" rows="1" placeholder="Message gemma"></textarea>
+  <button class="round" id="talk" title="conversation: just talk, it answers out loud" hidden>💬</button>
   <button class="round" id="mic" title="hold to talk" hidden>🎙</button>
   <button class="round" id="send" title="send">➤</button>
   <button class="round" id="stop" title="stop" hidden>■</button>
@@ -96,6 +100,7 @@ function md(src) {
     return esc(p).split(/\n{2,}/).map(par => par.trim() ? "<p>" + par
       .replace(/`([^`]+)`/g, "<code>$1</code>")
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/^(?:[-*]|\d+[.)]) +/gm, "• ")
       .replace(/\n/g, "<br>") + "</p>" : "").join("");
   }).join("");
 }
@@ -116,7 +121,9 @@ function botAppend(t) {
 function setBusy(b) {
   busy = b; $("stop").hidden = !b; $("send").hidden = b;
   $("dot").className = "dot " + (b ? "busy" : "on");
-  $("hint").textContent = b ? "working… tap ■ to stop" : (micOK ? "hold 🎙 to talk" : "");
+  if (b) sending = false;
+  else quietUntil = Date.now() + 1200;       // spoken sentences can still be on their way
+  if (!conv) $("hint").textContent = b ? "working… tap ■ to stop" : (micOK ? "hold 🎙 to talk, or tap 💬 for a conversation" : "");
 }
 
 // --- audio: Kokoro clips from the computer, or the phone's own voice ---------
@@ -126,6 +133,7 @@ function unlock() {
   if (actx && actx.state === "suspended") actx.resume();
 }
 document.addEventListener("pointerdown", unlock, { capture: true });
+let pendingSay = 0;
 async function playClip(url) {
   if (!actx) return;
   try {
@@ -134,17 +142,17 @@ async function playClip(url) {
     const src = actx.createBufferSource(); src.buffer = audio; src.connect(actx.destination);
     nextAt = Math.max(nextAt, actx.currentTime + 0.05); src.start(nextAt); nextAt += audio.duration;
     sources.push(src); src.onended = () => { sources = sources.filter(s => s !== src); };
-  } catch (e) {}
+  } catch (e) {} finally { pendingSay = Math.max(0, pendingSay - 1); }
 }
 let sayChain = Promise.resolve();
 function say(ev) {
   if (!speakOn) return;
-  if (ev.audio) { sayChain = sayChain.then(() => playClip(ev.audio)); return; }
+  if (ev.audio) { pendingSay++; sayChain = sayChain.then(() => playClip(ev.audio)); return; }
   if ("speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(ev.text));
 }
 function hush() {
   sources.forEach(s => { try { s.stop(); } catch (e) {} }); sources = []; nextAt = 0;
-  sayChain = Promise.resolve();
+  sayChain = Promise.resolve(); pendingSay = 0;
   if ("speechSynthesis" in window) speechSynthesis.cancel();
 }
 $("speak").onclick = () => {
@@ -165,7 +173,7 @@ function connect() {
         bot = null;
         $("folder").textContent = ev.folder || ""; $("model").textContent = ev.model || "";
         micOK = !!ev.mic && !!(navigator.mediaDevices && window.MediaRecorder) && window.isSecureContext;
-        $("mic").hidden = !micOK;
+        $("mic").hidden = !micOK || conv; $("talk").hidden = !micOK;
         setBusy(!!ev.busy);
         log.scrollTop = log.scrollHeight;
         break;
@@ -196,10 +204,10 @@ function connect() {
 connect();
 
 // --- sending -----------------------------------------------------------------------
-async function send(text) {
+async function send(text, spoken) {
   text = (text || "").trim(); if (!text) return;
   unlock();
-  await fetch("send", { method: "POST", body: JSON.stringify({ text }) });
+  await fetch("send", { method: "POST", body: JSON.stringify({ text, spoken: !!spoken }) });
 }
 $("send").onclick = () => { const t = $("text").value; $("text").value = ""; grow(); send(t); };
 $("stop").onclick = () => { hush(); fetch("stop", { method: "POST" }); };
@@ -249,6 +257,102 @@ $("mic").addEventListener("pointerdown", startRec);
 $("mic").addEventListener("pointerup", stopRec);
 $("mic").addEventListener("pointercancel", stopRec);
 $("mic").addEventListener("contextmenu", (e) => e.preventDefault());
+
+// --- conversation: listen, send on a pause, speak the answer, listen again -----------
+// Like /voice auto in the terminal. Audio is taken straight from the microphone, the
+// start and end of speech found by loudness against the room's noise floor, and
+// nothing is heard while gemma is working or talking, so it never answers itself.
+let conv = false, sending = false, quietUntil = 0, node = null, micSrc = null;
+let ring = [], utter = null, speechRun = 0, silenceMs = 0, uttMs = 0, floor = 0.01;
+const PRE_MS = 300, END_MS = 900, MIN_MS = 350, MAX_MS = 30000, START_RUN = 3;
+const EXIT = /^\s*(stop|end|exit|quit)\s+(the\s+)?(conversation|voice( mode)?|listening)\W*$/i;
+
+function speakingNow() {
+  return pendingSay > 0 || sources.length > 0 || (actx && nextAt > actx.currentTime) ||
+    ("speechSynthesis" in window && (speechSynthesis.speaking || speechSynthesis.pending));
+}
+function canListen() { return conv && !busy && !sending && !speakingNow() && Date.now() > quietUntil; }
+function convHint(t) { if (conv) $("hint").textContent = t; }
+
+function onFrame(x) {
+  const ms = x.length / actx.sampleRate * 1000;
+  if (!canListen()) {
+    ring = []; utter = null; speechRun = 0;
+    $("talk").classList.remove("hearing");
+    if (speakingNow()) { quietUntil = Date.now() + 500; convHint("🔊 speaking — tap ■ to interrupt"); }
+    else if (busy) convHint("thinking…");
+    return;
+  }
+  let sum = 0; for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
+  const rms = Math.sqrt(sum / x.length);
+  const speech = rms > Math.max(0.012, floor * 3);
+  if (!utter) {
+    ring.push(x); let have = ring.length * ms; while (have > PRE_MS) { ring.shift(); have -= ms; }
+    if (!speech) floor = floor * 0.95 + rms * 0.05;
+    speechRun = speech ? speechRun + 1 : 0;
+    if (speechRun >= START_RUN) { utter = ring.slice(); ring = []; uttMs = utter.length * ms; silenceMs = 0; }
+    convHint("🎧 listening — just talk");
+    $("talk").classList.remove("hearing");
+    return;
+  }
+  utter.push(x); uttMs += ms; silenceMs = speech ? 0 : silenceMs + ms;
+  $("talk").classList.add("hearing"); convHint("● hearing you…");
+  if (silenceMs >= END_MS || uttMs >= MAX_MS) {
+    const chunks = utter; utter = null; speechRun = 0; $("talk").classList.remove("hearing");
+    if (uttMs - silenceMs >= MIN_MS) sendUtterance(chunks, actx.sampleRate);
+  }
+}
+
+function wavFrom(chunks, rate) {
+  const n = chunks.reduce((a, c) => a + c.length, 0);
+  const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); str(8, "WAVEfmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, n * 2, true);
+  let o = 44;
+  for (const c of chunks) for (let i = 0; i < c.length; i++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, c[i])) * 32767, true);
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+async function sendUtterance(chunks, rate) {
+  sending = true; convHint("transcribing…");
+  try {
+    const r = await (await fetch("transcribe", { method: "POST", body: wavFrom(chunks, rate), headers: { "Content-Type": "audio/wav" } })).json();
+    const text = (r.text || "").trim();
+    if (!text) { sending = false; return; }
+    if (EXIT.test(text)) { stopConv(); return; }
+    await send(text, true);
+    setTimeout(() => { sending = false; }, 8000);   // in case the "working" signal never comes
+  } catch (e) { sending = false; convHint("couldn't send that — try again"); }
+}
+
+async function startConv() {
+  unlock(); hush();
+  try {
+    if (!stream) stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch (err) { $("hint").textContent = "Microphone not allowed — check the browser's microphone permission."; return; }
+  micSrc = actx.createMediaStreamSource(stream);
+  node = actx.createScriptProcessor(2048, 1, 1);
+  node.onaudioprocess = (e) => {
+    e.outputBuffer.getChannelData(0).fill(0);            // pass nothing through to the speaker
+    if (conv) onFrame(new Float32Array(e.inputBuffer.getChannelData(0)));
+  };
+  micSrc.connect(node); node.connect(actx.destination);  // WebKit only runs the node when it's connected
+  conv = true; ring = []; utter = null; floor = 0.01;
+  $("talk").classList.add("on"); $("mic").hidden = true;
+  if (!speakOn) { speakOn = true; $("speak").setAttribute("aria-pressed", "true"); }
+  try { navigator.wakeLock && navigator.wakeLock.request("screen"); } catch (e) {}
+  convHint("🎧 listening — just talk");
+}
+function stopConv() {
+  conv = false; sending = false; utter = null;
+  try { micSrc && micSrc.disconnect(); node && node.disconnect(); } catch (e) {}
+  node = micSrc = null;
+  $("talk").classList.remove("on", "hearing"); $("mic").hidden = !micOK;
+  setBusy(busy);
+}
+$("talk").onclick = () => (conv ? stopConv() : startConv());
 </script>
 </body>
 </html>
