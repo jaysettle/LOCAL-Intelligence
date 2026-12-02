@@ -40,6 +40,30 @@ def wav_bytes(samples, sample_rate: int) -> bytes:
     return buf.getvalue()
 
 
+def audio_clip(samples, sample_rate: int):
+    """(bytes, extension, content type) for a spoken sentence: AAC in MP4 when
+    PyAV can encode it (about 1/8 the size of WAV, which matters over a phone
+    connection), else WAV."""
+    try:
+        import av
+        import numpy as np
+        buf = io.BytesIO()
+        with av.open(buf, "w", format="mp4") as out:
+            st = out.add_stream("aac", rate=int(sample_rate))
+            st.bit_rate = 48000
+            st.layout = "mono"
+            frame = av.AudioFrame.from_ndarray(np.asarray(samples, dtype="float32").reshape(1, -1),
+                                               format="fltp", layout="mono")
+            frame.sample_rate = int(sample_rate)
+            for pkt in st.encode(frame):
+                out.mux(pkt)
+            for pkt in st.encode(None):
+                out.mux(pkt)
+        return buf.getvalue(), "m4a", "audio/mp4"
+    except Exception:
+        return wav_bytes(samples, sample_rate), "wav", "audio/wav"
+
+
 class Hub:
     """What the page and the session share: queued prompts from the phone,
     events going out to every open page, audio clips, pending approvals."""
@@ -79,10 +103,10 @@ class Hub:
         with self._lock:
             return len(self._clients)
 
-    def add_audio(self, data: bytes) -> str:
+    def add_audio(self, data: bytes, ctype: str = "audio/wav") -> str:
         clip = secrets.token_hex(8)
         with self._lock:
-            self.audio[clip] = data
+            self.audio[clip] = (data, ctype)
             self._audio_order.append(clip)
             while len(self._audio_order) > 200:          # keep memory bounded
                 self.audio.pop(self._audio_order.pop(0), None)
@@ -145,11 +169,11 @@ def _handler(hub: Hub):
             elif path == "/events":
                 self._events()
             elif path.startswith("/audio/"):
-                data = hub.audio.get(path.rsplit("/", 1)[-1].removesuffix(".wav"))
-                if data is None:
+                clip = hub.audio.get(path.rsplit("/", 1)[-1].split(".", 1)[0])
+                if clip is None:
                     self._send(404, b"", "text/plain")
                 else:
-                    self._send(200, data, "audio/wav")
+                    self._send(200, clip[0], clip[1])
             else:
                 self._send(404, b"", "text/plain")
 

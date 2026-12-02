@@ -154,7 +154,9 @@ function playNext() {
   });
 }
 player.onended = player.onerror = () => { playing = false; playNext(); };
+let lastMade = "";
 function say(ev) {
+  if (ev.made_s != null) lastMade = ` · voice ${ev.made_s}s per ${ev.seconds}s`;
   if (!speakOn) return;
   if (ev.audio) { clipQueue.push(ev.audio); playNext(); return; }
   if ("speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(ev.text));
@@ -289,7 +291,7 @@ function onFrame(x) {
   if (!canListen()) {
     ring = []; utter = null; speechRun = 0;
     $("talk").classList.remove("hearing");
-    if (speakingNow()) { quietUntil = Date.now() + 500; convHint("🔊 speaking — tap ■ to interrupt"); }
+    if (speakingNow()) { quietUntil = Date.now() + 500; convHint("🔊 speaking — tap ■ to interrupt" + lastMade); }
     else if (busy) convHint("thinking…");
     return;
   }
@@ -342,20 +344,62 @@ async function startConv() {
   try {
     if (!stream) stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
   } catch (err) { $("hint").textContent = "Microphone not allowed — check the browser's microphone permission."; return; }
-  micSrc = actx.createMediaStreamSource(stream);
-  node = actx.createScriptProcessor(2048, 1, 1);
-  node.onaudioprocess = (e) => {
-    e.outputBuffer.getChannelData(0).fill(0);            // pass nothing through to the speaker
-    if (conv) onFrame(new Float32Array(e.inputBuffer.getChannelData(0)));
-  };
-  micSrc.connect(node); node.connect(actx.destination);  // WebKit only runs the node when it's connected
+  // Ask iOS for one audio session that records and plays at once, so playing an
+  // answer doesn't cut the microphone off (Safari 16.4+; ignored elsewhere).
+  try { if (navigator.audioSession) navigator.audioSession.type = "play-and-record"; } catch (e) {}
+  wireMic();
   conv = true; ring = []; utter = null; floor = 0.01;
+  clearInterval(watchdog); watchdog = setInterval(watch, 400);
   $("talk").classList.add("on"); $("mic").hidden = true;
   if (!speakOn) { speakOn = true; $("speak").setAttribute("aria-pressed", "true"); }
   try { navigator.wakeLock && navigator.wakeLock.request("screen"); } catch (e) {}
   convHint("🎧 listening — just talk");
 }
+// The microphone graph, built fresh whenever it goes quiet: on iPhone, playing an
+// answer can suspend the audio context or stop the mic delivering sound, and
+// rebuilding it is what turning 💬 off and on again did by hand.
+let lastFrameAt = 0, watchdog = null, wasBusyOrSpeaking = false, rebuilding = false;
+function wireMic() {
+  try { micSrc && micSrc.disconnect(); node && node.disconnect(); } catch (e) {}
+  micSrc = actx.createMediaStreamSource(stream);
+  node = actx.createScriptProcessor(2048, 1, 1);
+  node.onaudioprocess = (e) => {
+    lastFrameAt = Date.now();
+    e.outputBuffer.getChannelData(0).fill(0);            // pass nothing through to the speaker
+    if (conv) onFrame(new Float32Array(e.inputBuffer.getChannelData(0)));
+  };
+  micSrc.connect(node); node.connect(actx.destination);  // WebKit only runs the node when it's connected
+  lastFrameAt = Date.now();
+}
+async function rebuildMic() {
+  if (rebuilding) return; rebuilding = true;
+  try {
+    if (actx.state !== "running") await actx.resume().catch(() => {});
+    const t = stream && stream.getAudioTracks()[0];
+    if (!t || t.readyState === "ended" || t.muted) {
+      try { stream && stream.getTracks().forEach(x => x.stop()); } catch (e) {}
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    }
+    wireMic();
+  } catch (e) {
+    convHint("Tap 💬 to keep talking");
+  } finally { rebuilding = false; }
+}
+function watch() {
+  if (!conv) return;
+  const blocked = busy || sending || speakingNow();
+  if (busy && !speakingNow()) convHint("thinking…");
+  if (wasBusyOrSpeaking && !blocked) {
+    rebuildMic();                                       // an answer just finished: fresh mic
+    ring = []; utter = null; speechRun = 0;
+    convHint("🎧 listening — just talk");
+  } else if (!blocked && Date.now() - lastFrameAt > 1500) {
+    rebuildMic();                                       // frames stopped arriving
+  }
+  wasBusyOrSpeaking = blocked;
+}
 function stopConv() {
+  clearInterval(watchdog); watchdog = null;
   conv = false; sending = false; utter = null;
   try { micSrc && micSrc.disconnect(); node && node.disconnect(); } catch (e) {}
   node = micSrc = null;

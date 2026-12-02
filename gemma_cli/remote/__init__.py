@@ -102,7 +102,8 @@ class _Speech:
             self._q.put((self._gen, s))
 
     def _worker(self) -> None:
-        from .server import wav_bytes
+        import time
+        from .server import audio_clip
         while True:
             gen, sentence = self._q.get()
             if gen != self._gen:
@@ -110,8 +111,12 @@ class _Speech:
             event = {"type": "say", "text": sentence, "audio": None}
             if self.voice is not None:
                 try:
+                    t0 = time.monotonic()
                     samples, sr = self.voice.synth(sentence)
-                    event["audio"] = f"audio/{self.hub.add_audio(wav_bytes(samples, sr))}.wav"
+                    data, ext, ctype = audio_clip(samples, sr)
+                    event["audio"] = f"audio/{self.hub.add_audio(data, ctype)}.{ext}"
+                    event["made_s"] = round(time.monotonic() - t0, 2)    # shown on the phone
+                    event["seconds"] = round(len(samples) / sr, 1)
                 except Exception:
                     pass
             if gen == self._gen:
