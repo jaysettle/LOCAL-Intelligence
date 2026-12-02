@@ -118,13 +118,17 @@ def prompt_line(cfg, cwd: Optional[str] = None) -> str:
     model = str(cfg.get("model", "")).removesuffix(":latest")
     think = "thinking on" if cfg.get("thinking", True) else "thinking off"
     parts = [
-        f"[bold blue]{escape(cwd)}[/bold blue]",
-        f"[magenta]{escape(model)}[/magenta] [dim]({num_ctx // 1024}K) · {think}[/dim]",
+        # Not blue or magenta: Windows PowerShell paints its background with the
+        # console's dark-magenta slot and its blue is near it, so both vanish.
+        f"[bold cyan]{escape(cwd)}[/bold cyan]",
+        f"[bold bright_magenta]{escape(model)}[/bold bright_magenta] [dim]({num_ctx // 1024}K) · {think}[/dim]",
     ]
     used = _ctx_used()
     frac = (used or 0) / num_ctx
     color = "green" if frac < 0.5 else ("yellow" if frac < 0.75 else "red")
-    parts.append(f"[{color}]{_bar(frac)} {round(frac * 100)}%[/{color}] "
+    filled = _bar(frac).rstrip("░")
+    parts.append(f"[{color}]{filled}[/{color}]{'─' * (10 - len(filled))} "
+                 f"[{color}]{round(frac * 100)}%[/{color}] "
                  f"[dim]{_k(used or 0)}/{_k(num_ctx)}[/dim]")
     try:
         from .agent import USAGE

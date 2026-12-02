@@ -955,7 +955,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     is_tty = sys.stdin.isatty()
-    console = Console(force_terminal=True) if is_tty else Console()
+    # rich shows paths (and "/help") in magenta, which is the background colour
+    # of a Windows PowerShell window: use the bright variant everywhere.
+    from rich.theme import Theme
+    theme = Theme({"repr.path": "bright_magenta", "repr.filename": "bold bright_magenta"})
+    console = Console(force_terminal=True, theme=theme) if is_tty else Console(theme=theme)
 
     if args.setup_config:
         path = write_default_config()
