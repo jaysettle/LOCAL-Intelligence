@@ -92,6 +92,14 @@ DEFAULTS: Dict[str, Any] = {
     "status_line": True,
     # Have Ollama read the system prompt at startup, so the first answer starts sooner.
     "warm_up": True,
+    # Long-term memory (mem0): auto = on when installed, off = never.
+    "memory_auto": "auto",
+    "memory_idle_s": 120,            # save after this long without a question
+    "memory_recall_k": 5,            # memories added to each question, at most
+    "memory_min_score": 0.3,         # how close a memory must be to be added
+    "memory_embed_model": "nomic-embed-text",
+    "memory_model": None,            # the model that extracts facts; None = model
+    "memory_qdrant_url": None,       # a shared Qdrant server; None = this computer
     "status_segments": ["folder", "gpu", "vram", "cpu", "ctx", "model"],
     "status_refresh": 0.5,
     # Experimental live REPL (type-ahead queue + Esc-cancel + live status line).

@@ -43,8 +43,10 @@ def transcript(messages: List[Dict]) -> List[Dict[str, str]]:
         role, text = m.get("role"), (m.get("content") or "").strip()
         if role not in ("user", "assistant") or not text:
             continue
-        if role == "user" and SPOKEN_STYLE_MARK in text:
-            text = text.split(SPOKEN_STYLE_MARK, 1)[0]
+        if role == "user":
+            from ..recall import MARK
+            for mark in (MARK, SPOKEN_STYLE_MARK):
+                text = text.split(mark, 1)[0]
         out.append({"role": role, "text": text})
     return out[-200:]
 

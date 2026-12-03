@@ -253,7 +253,7 @@ _HELP = (
     "/save — save this session now\n"
     "/sessions — list saved sessions in this folder\n"
     "/resume [name] — load the latest (or named) session\n"
-    "/memory [global] — open the memory file you can edit by hand\n"
+    "/memory [global] — open the memory file you can edit by hand\n"    "/memories — what gemma remembers across sessions; /memories forget N; /memories save\n"
     "/skills — list saved skills and how often they're used\n"
     "/skill new <name> — turn what we just did into a reusable skill\n"
     "/skill edit|delete <name> — manage a skill\n"
@@ -314,6 +314,46 @@ def _handle_memory(parts, cfg, console):
         )
     console.print("[dim]Changes apply on the next launch (the system prompt is built at startup).[/dim]")
     return ("handled", None, None)
+
+
+def _handle_memories(parts, cfg, console) -> None:
+    """`/memories` — list long-term memories; `forget N` deletes one; `save` saves now."""
+    from . import recall
+    rc = recall.get(cfg)
+    if rc is None:
+        console.print("[dim]Long-term memory is off "
+                      + ("(memory_auto: off)." if recall.installed() else "(not installed: pip install mem0ai ollama).")
+                      + "[/dim]")
+        return
+    sub = parts[1].lower() if len(parts) > 1 else ""
+    if sub == "save":
+        with console.status("[dim]saving memories…[/dim]"):
+            n = rc.save_pending()
+        console.print(f"[dim]saved {n} exchange(s)[/dim]" if n else "[dim]nothing waiting to be saved[/dim]")
+        return
+    with console.status("[dim]reading memories…[/dim]"):
+        items = sorted(rc.all(), key=lambda m: m.get("created_at") or "")
+    for note in rc.notices:
+        console.print(f"[yellow]{note}[/yellow]")
+    rc.notices.clear()
+    if sub == "forget":
+        try:
+            n = int(parts[2]) if len(parts) > 2 else 0
+            item = items[n - 1]
+        except (ValueError, IndexError):
+            console.print("[red]usage: /memories forget N[/red] [dim](N from the /memories list)[/dim]")
+            return
+        rc.forget(item["id"])
+        console.print(f"[dim]forgot:[/dim] {item.get('memory')}", highlight=False)
+        return
+    if not items:
+        console.print("[dim]No memories yet. They're saved after 2 minutes without a question, "
+                      "or when the session ends.[/dim]")
+    for i, m in enumerate(items, 1):
+        console.print(f"[dim]{i:>3}.[/dim] {m.get('memory')}", highlight=False)
+    waiting = len(rc.pending())
+    if waiting:
+        console.print(f"[dim]{waiting} exchange(s) waiting to be saved (/memories save to do it now)[/dim]")
 
 
 def _skill_report(console) -> None:
@@ -521,6 +561,9 @@ def _handle_command(line, cfg, messages, console, session_path):
         return ("voice", mode, None)
     if cmd == "/memory":
         return _handle_memory(parts, cfg, console)
+    if cmd == "/memories":
+        _handle_memories(parts, cfg, console)
+        return ("handled", None, None)
     if cmd == "/check":
         from .review import check_last_turn
         check_last_turn(cfg, messages, console)
@@ -645,6 +688,18 @@ def _run_voice(mode, cfg, messages, console, renderer, session_path, approver=No
     (voice.run_auto if mode == "auto" else voice.run_ptt)(cfg, console, send)
 
 
+def _memory_start(cfg, console):
+    """Long-term memory for this session: offer the install once, save anything
+    left waiting by the last session during the next pause."""
+    from . import recall
+    if str(cfg.get("memory_auto", "auto")).lower() == "auto" and not recall.installed():
+        recall.offer_install(console)
+    rc = recall.get(cfg)
+    if rc is not None and rc.pending():
+        rc.start_saver()
+    return rc
+
+
 def _repl_plain(cfg, messages, console, renderer, session_path, approver=None) -> int:
     _banner(cfg, console)
     console.print("[dim]Type your message. /help for commands, /exit to quit.[/dim]\n")
@@ -655,7 +710,12 @@ def _repl_plain(cfg, messages, console, renderer, session_path, approver=None) -
         warm_up(cfg, messages)
 
     show_line = bool(cfg.get("status_line", True)) and bool(getattr(console, "is_terminal", False))
+    rc = _memory_start(cfg, console)
     while True:
+        if rc is not None:
+            for note in rc.notices:
+                console.print(f"[dim]{note}[/dim]")
+            rc.notices.clear()
         if show_line:
             try:
                 from . import statusline
@@ -1077,8 +1137,22 @@ def main(argv: Optional[List[str]] = None) -> int:
     # no approval gate.
     want_live = args.live or cfg.get("live_repl", False)
     if want_live and is_tty and approver is None:
-        return _repl_interactive(cfg, messages, console, renderer, session_path, approver=approver)
-    return _repl_plain(cfg, messages, console, renderer, session_path, approver=approver)
+        try:
+            return _repl_interactive(cfg, messages, console, renderer, session_path, approver=approver)
+        finally:
+            _memory_exit(console)
+    try:
+        return _repl_plain(cfg, messages, console, renderer, session_path, approver=approver)
+    finally:
+        _memory_exit(console)
+
+
+def _memory_exit(console) -> None:
+    try:
+        from . import recall
+        recall.flush_at_exit(console)
+    except Exception:
+        pass
 
 
 if __name__ == "__main__":

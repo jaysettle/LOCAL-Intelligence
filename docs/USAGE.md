@@ -152,6 +152,15 @@ Voice mode uses the plain REPL (it isn't available under `--live`). `GEMMA_VOICE
 
 ---
 
+## Long-term memory
+
+gemma remembers facts across sessions with [mem0](https://github.com/mem0ai/mem0) (offered once at startup; or `pip install mem0ai ollama`).
+
+- **Recall** happens before every question: the closest saved memories ride along with it. It uses a small embedding model (`nomic-embed-text`), not the chat model, so it adds no noticeable delay.
+- **Saving** uses the chat model, which is slow on a big local model and pushes your conversation out of its cache. So it waits until you've been quiet for 2 minutes (`memory_idle_s`) or the session ends (Ctrl+C skips; the exchanges are saved next time).
+- `/memories` lists them, `/memories forget N` deletes one, `/memories save` saves now. `memory_auto: off` turns it all off.
+- Stored on this computer in gemma's config folder (`mem0/`). Set `memory_qdrant_url` to share one store between computers.
+
 ## Remote control from your phone
 
 `/remote` continues the current session from your phone. gemma prints a link and a QR code; open

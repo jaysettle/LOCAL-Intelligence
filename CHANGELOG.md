@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.0
+
+- Long-term memory across sessions, with mem0. Before each question the closest saved memories are found with a small embedding model (nomic-embed-text, pulled into Ollama automatically) and sent along with it, which takes about a hundredth of a second. Lasting facts are pulled out of your exchanges by the chat model only after 2 minutes without a question (`memory_idle_s`) or when the session ends, so replies stay fast while you're talking. Exchanges waiting to be saved survive a skipped save.
+- `/memories` lists what gemma remembers; `/memories forget N` deletes one; `/memories save` saves now.
+- gemma offers to install it once (`pip install mem0ai ollama`, or the `memory` extra). `memory_auto: off` turns it off. Memories are stored on each computer; `memory_qdrant_url` points every computer at one shared Qdrant server instead. mem0's usage reporting is switched off.
+
 ## 0.15.3
 
 - /remote: the phone page shows how much of the context window is used and how much is left (a bar plus "context 12% · 3.9K of 32K · 28K left"), updated after every model call.
