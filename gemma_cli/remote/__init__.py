@@ -179,6 +179,15 @@ def run_remote(cfg, console, messages, save: Callable[[], None],
     hub = Hub(access_key())
     hub.history = lambda: transcript(messages)
     hub.state.update(folder=os.getcwd(), model=str(cfg.get("model", "")).removesuffix(":latest"))
+    from ..agent import USAGE
+    hub.state.update(ctx_used=USAGE.get("ctx_tokens") or 0, ctx_total=int(cfg.get("num_ctx", 32768) or 32768))
+
+    def publish_ctx() -> None:
+        """Context used/left on the phone; changes after each model call."""
+        used = USAGE.get("ctx_tokens") or 0
+        if used != hub.state.get("ctx_used"):
+            hub.state["ctx_used"] = used
+            hub.publish({"type": "ctx", "used": used, "total": hub.state["ctx_total"]})
 
     https_port = int(cfg.get("remote_https_port", 8770))
     local_port = int(cfg.get("remote_port", 8771))
@@ -243,6 +252,7 @@ def run_remote(cfg, console, messages, save: Callable[[], None],
                     hub.publish({"type": "tool_result", "name": data.get("name")})
                 elif kind in ("notice", "error"):
                     hub.publish({"type": kind, "text": str(data)})
+                publish_ctx()
                 yield ev
         finally:
             events.close()
@@ -273,6 +283,7 @@ def run_remote(cfg, console, messages, save: Callable[[], None],
                         render(tee(run_turn(cfg, messages, prompt, approver=appr, cancel=cancel)), appr)
                 finally:
                     speech.finish()
+                    publish_ctx()
                     save()
                     hub.cancel = None
                     hub.state["busy"] = False

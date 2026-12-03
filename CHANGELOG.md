@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.3
+
+- /remote: the phone page shows how much of the context window is used and how much is left (a bar plus "context 12% · 3.9K of 32K · 28K left"), updated after every model call.
+- /remote: a phone dropping its connection no longer prints a traceback in the terminal.
+
 ## 0.15.2 — phone conversation keeps listening; answers arrive sooner
 
 - After an answer the phone stopped hearing you until 💬 was turned off and on: on iPhone,

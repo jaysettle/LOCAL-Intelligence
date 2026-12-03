@@ -29,6 +29,10 @@ header { padding: calc(env(safe-area-inset-top) + 8px) max(14px, env(safe-area-i
 header .where { flex: 1; min-width: 0; }
 header .folder { font: 13px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 header .model { font-size: 12px; color: var(--muted); }
+.ctx { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); margin-top: 3px; }
+.ctx .bar { flex: 0 0 90px; height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.ctx .fill { height: 100%; width: 0; background: var(--ok); transition: width .4s; }
+.ctx .fill.mid { background: var(--warn); } .ctx .fill.high { background: #e5534b; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
 .dot.on { background: var(--ok); } .dot.busy { background: var(--warn); }
 .iconbtn { border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 10px; padding: 6px 10px; font-size: 14px; }
@@ -72,7 +76,8 @@ textarea { flex: 1; min-width: 0; resize: none; max-height: 30vh; border: 1px so
 <body>
 <header>
   <span class="dot" id="dot" title="connection"></span>
-  <div class="where"><div class="folder" id="folder">connecting…</div><div class="model" id="model"></div></div>
+  <div class="where"><div class="folder" id="folder">connecting…</div><div class="model" id="model"></div>
+    <div class="ctx" id="ctx" hidden><span class="bar"><span class="fill" id="ctxfill"></span></span><span id="ctxtext"></span></div></div>
   <button class="iconbtn" id="speak" aria-pressed="true" title="read answers aloud">🔊</button>
 </header>
 <main id="log" aria-live="polite"></main>
@@ -172,6 +177,19 @@ $("speak").onclick = () => {
   if (!speakOn) hush();
 };
 
+// --- how full the conversation is ---------------------------------------------
+function kTok(n) { return n < 10000 ? (n / 1000).toFixed(1) + "K" : Math.round(n / 1000) + "K"; }
+function showCtx(used, total) {
+  if (!total) return;
+  used = used || 0;
+  const f = Math.min(1, used / total), fill = $("ctxfill");
+  $("ctx").hidden = false;
+  fill.style.width = (f * 100).toFixed(1) + "%";
+  fill.className = "fill" + (f >= 0.75 ? " high" : f >= 0.5 ? " mid" : "");
+  $("ctxtext").textContent = "context " + Math.round(f * 100) + "% · " + kTok(used) + " of " + kTok(total) +
+    " · " + kTok(Math.max(0, total - used)) + " left";
+}
+
 // --- events from the session ----------------------------------------------------
 function connect() {
   const es = new EventSource("events");
@@ -187,6 +205,7 @@ function connect() {
         micOK = !!ev.mic && !!(navigator.mediaDevices && window.MediaRecorder) && window.isSecureContext;
         $("mic").hidden = !micOK || conv; $("talk").hidden = !micOK;
         setBusy(!!ev.busy);
+        showCtx(ev.ctx_used, ev.ctx_total);
         log.scrollTop = log.scrollHeight;
         break;
       case "user": you(ev.text); hush(); break;
@@ -197,6 +216,7 @@ function connect() {
       case "notice": add("note", esc(ev.text)); break;
       case "error": add("note err", esc(ev.text)); break;
       case "say": say(ev); break;
+      case "ctx": showCtx(ev.used, ev.total); break;
       case "approve": {
         const card = add("approve", "<div><strong>Approve " + esc(ev.name) + "?</strong></div><div class='what'>" + esc(ev.preview || "") +
           "</div><div class='row'><button class='yes'>Approve</button><button class='no'>Deny</button></div>");
