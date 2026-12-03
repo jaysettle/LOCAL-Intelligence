@@ -220,6 +220,46 @@ def run_turn(
     max_iters: Optional[int] = None,
     think: Optional[bool] = None,
 ) -> Iterator[Event]:
+    """One user turn. Top-level turns get long-term memory (recall.py): the
+    closest saved memories ride along with the question, and the exchange is
+    queued to be saved during the next pause."""
+    top_level = tools is None and think is None and max_iters is None
+    rc = None
+    if top_level and user_text:
+        try:
+            from . import recall
+            rc = recall.get(cfg)
+        except Exception:
+            rc = None
+    if rc is None:
+        yield from _run_turn_top(cfg, messages, user_text, image_paths, approver, cancel,
+                                 tools=tools, max_iters=max_iters, think=think)
+        return
+    asked = user_text
+    rc.begin_turn()
+    reply = ""
+    try:
+        user_text = rc.with_memories(user_text)
+        for ev in _run_turn_top(cfg, messages, user_text, image_paths, approver, cancel):
+            if ev[0] == "text":
+                reply += str(ev[1])
+            yield ev
+    finally:
+        rc.end_turn(asked, reply)
+
+
+def _run_turn_top(
+    cfg: Dict[str, Any],
+    messages: List[Dict],
+    user_text: str,
+    image_paths: Optional[List[str]] = None,
+    approver=None,
+    cancel=None,
+    *,
+    tools: Optional[List[Dict]] = None,
+    max_iters: Optional[int] = None,
+    think: Optional[bool] = None,
+) -> Iterator[Event]:
     """Run one user turn (see _run_turn), with the thinking decision in front.
 
     decide_thinking: off | shadow | on. In shadow mode a fast typed decision
