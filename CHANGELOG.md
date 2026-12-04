@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.1
+
+- Fix: long-term memory could make every reply take minutes. Its search model ran in Ollama, and on a computer near its memory limit loading it made Ollama unload the chat model, which then reread the whole conversation before answering (past the 10-minute limit for a long one). Memory search now runs inside gemma on the CPU (fastembed, bge-small, about 70 MB downloaded once), so Ollama only ever holds the chat model. Memories saved with 0.16.0 are carried over automatically. `memory_embedder: ollama` brings back the old behavior.
+
 ## 0.16.0
 
 - Long-term memory across sessions, with mem0. Before each question the closest saved memories are found with a small embedding model (nomic-embed-text, pulled into Ollama automatically) and sent along with it, which takes about a hundredth of a second. Lasting facts are pulled out of your exchanges by the chat model only after 2 minutes without a question (`memory_idle_s`) or when the session ends, so replies stay fast while you're talking. Exchanges waiting to be saved survive a skipped save.
