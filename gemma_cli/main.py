@@ -322,7 +322,7 @@ def _handle_memories(parts, cfg, console) -> None:
     rc = recall.get(cfg)
     if rc is None:
         console.print("[dim]Long-term memory is off "
-                      + ("(memory_auto: off)." if recall.installed() else "(not installed: pip install mem0ai ollama).")
+                      + ("(memory_auto: off)." if recall.installed() else "(not installed: pip install mem0ai ollama fastembed).")
                       + "[/dim]")
         return
     sub = parts[1].lower() if len(parts) > 1 else ""

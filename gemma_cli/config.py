@@ -97,7 +97,8 @@ DEFAULTS: Dict[str, Any] = {
     "memory_idle_s": 120,            # save after this long without a question
     "memory_recall_k": 5,            # memories added to each question, at most
     "memory_min_score": 0.3,         # how close a memory must be to be added
-    "memory_embed_model": "nomic-embed-text",
+    "memory_embedder": "fastembed",  # in gemma on the CPU; "ollama" uses the server
+    "memory_embed_model": None,      # None = BAAI/bge-small-en-v1.5 (fastembed)
     "memory_model": None,            # the model that extracts facts; None = model
     "memory_qdrant_url": None,       # a shared Qdrant server; None = this computer
     "status_segments": ["folder", "gpu", "vram", "cpu", "ctx", "model"],

@@ -3,8 +3,10 @@
 Two halves with very different costs:
 
 - Recall, before every question: the question is embedded with a small model
-  (nomic-embed-text, ~0.3 GB) and the closest saved memories are added to the
-  message. About a tenth of a second; the chat model isn't involved.
+  (bge-small, ~70 MB) that runs inside gemma on the CPU, and the closest saved
+  memories are added to the message. A few milliseconds; Ollama isn't involved.
+  (It used to run in Ollama, and on a Mac near its memory limit loading it made
+  Ollama unload the chat model, which then had to reread the whole conversation.)
 - Saving: mem0 asks the chat model to pull lasting facts out of the exchanges.
   On a big local model that is a minute or more of work, and it pushes your
   conversation out of the model's cache, so it is held back until you've been
@@ -28,12 +30,15 @@ from .config import config_dir
 
 MARK = "\n\n(Things you remember from earlier sessions"
 USER = "default"
-REQUIREMENTS = ["mem0ai>=2.2", "ollama"]
-_EMBED_DIMS = {"nomic-embed-text": 768, "mxbai-embed-large": 1024, "all-minilm": 384}
+REQUIREMENTS = ["mem0ai>=2.2", "ollama", "fastembed"]
+DEFAULT_EMBED = "BAAI/bge-small-en-v1.5"
+_EMBED_DIMS = {"nomic-embed-text": 768, "mxbai-embed-large": 1024, "all-minilm": 384,
+               "BAAI/bge-small-en-v1.5": 384, "BAAI/bge-base-en-v1.5": 768}
+_OLD_COLLECTION = "gemma"        # 0.16.0: nomic-embed-text through Ollama
 
 
 def installed() -> bool:
-    return all(importlib.util.find_spec(m) is not None for m in ("mem0", "ollama"))
+    return all(importlib.util.find_spec(m) is not None for m in ("mem0", "ollama", "fastembed"))
 
 
 def enabled(cfg) -> bool:
@@ -78,10 +83,20 @@ class Recall:
         try:
             from mem0 import Memory
             url = str(self.cfg.get("ollama_url", "http://localhost:11434")).rstrip("/")
-            embed = str(self.cfg.get("memory_embed_model", "nomic-embed-text"))
-            dims = _EMBED_DIMS.get(embed.split(":")[0], 768)
-            self._ensure_embedder(url, embed)
-            vs: Dict[str, Any] = {"collection_name": "gemma", "embedding_model_dims": dims}
+            embed = str(self.cfg.get("memory_embed_model") or DEFAULT_EMBED)
+            in_ollama = str(self.cfg.get("memory_embedder", "fastembed")).lower() == "ollama"
+            dims = _EMBED_DIMS.get(embed if "/" in embed else embed.split(":")[0], 768)
+            if in_ollama:
+                self._ensure_embedder(url, embed)
+                embedder = {"provider": "ollama", "config": {
+                    "model": embed, "ollama_base_url": url, "embedding_dims": dims}}
+            else:
+                os.environ.setdefault("FASTEMBED_CACHE_PATH", str(store_dir() / "embed-model"))
+                os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")   # one-time download
+                logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
+                embedder = {"provider": "fastembed", "config": {"model": embed, "embedding_dims": dims}}
+            collection = "gemma-" + embed.split("/")[-1].split(":")[0].replace(".", "-")
+            vs: Dict[str, Any] = {"collection_name": collection, "embedding_model_dims": dims}
             shared = self.cfg.get("memory_qdrant_url")
             if shared:
                 vs["url"] = str(shared)
@@ -92,8 +107,7 @@ class Recall:
                 "llm": {"provider": "ollama", "config": {
                     "model": self.cfg.get("memory_model") or self.cfg.get("model"),
                     "ollama_base_url": url, "temperature": 0.1, "max_tokens": 1500}},
-                "embedder": {"provider": "ollama", "config": {
-                    "model": embed, "ollama_base_url": url, "embedding_dims": dims}},
+                "embedder": embedder,
                 "vector_store": {"provider": "qdrant", "config": vs},
                 "history_db_path": str(store_dir() / "history.db"),
             })
@@ -111,6 +125,7 @@ class Recall:
 
             m.llm.client.chat = chat_same_ctx
             self._mem = m
+            self._carry_over(m, collection)
         except Exception as e:
             msg = str(e)
             if "already accessed" in msg or "locked" in msg.lower():
@@ -118,6 +133,23 @@ class Recall:
             self._failed = msg
             self.notices.append(f"long-term memory is off for this session ({msg[:160]})")
         return self._mem
+
+    def _carry_over(self, m, collection: str) -> None:
+        """Memories saved under another embedding model are re-embedded into this
+        one once (word for word: no model call), and the old collection dropped."""
+        try:
+            client = m.vector_store.client
+            names = {c.name for c in client.get_collections().collections}
+            if _OLD_COLLECTION not in names or _OLD_COLLECTION == collection:
+                return
+            points, _ = client.scroll(_OLD_COLLECTION, limit=1000, with_payload=True)
+            for pt in points:
+                text = (pt.payload or {}).get("data")
+                if text:
+                    m.add(text, user_id=(pt.payload or {}).get("user_id") or USER, infer=False)
+            client.delete_collection(_OLD_COLLECTION)
+        except Exception as e:
+            self.notices.append(f"couldn't carry over older memories ({str(e)[:120]})")
 
     def _ensure_embedder(self, url: str, model: str) -> None:
         """Pull the small embedding model into Ollama the first time."""
@@ -315,4 +347,4 @@ def offer_install(console) -> None:
             marker.touch()
         except OSError:
             pass
-        console.print("[dim]OK. Later: pip install mem0ai ollama, or set memory_auto: off to stop asking.[/dim]")
+        console.print("[dim]OK. Later: pip install mem0ai ollama fastembed, or set memory_auto: off to stop asking.[/dim]")

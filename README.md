@@ -103,9 +103,9 @@ MIT licensed.
 
 ## Long-term memory
 
-gemma remembers facts across sessions with [mem0](https://github.com/mem0ai/mem0) (offered once at startup; or `pip install mem0ai ollama`).
+gemma remembers facts across sessions with [mem0](https://github.com/mem0ai/mem0) (offered once at startup; or `pip install mem0ai ollama fastembed`).
 
-- **Recall** happens before every question: the closest saved memories ride along with it. It uses a small embedding model (`nomic-embed-text`), not the chat model, so it adds no noticeable delay.
+- **Recall** happens before every question: the closest saved memories ride along with it. It uses a small embedding model (bge-small, about 70 MB) that runs inside gemma on the CPU, so it adds no noticeable delay and never makes Ollama swap models.
 - **Saving** uses the chat model, which is slow on a big local model and pushes your conversation out of its cache. So it waits until you've been quiet for 2 minutes (`memory_idle_s`) or the session ends (Ctrl+C skips; the exchanges are saved next time).
 - `/memories` lists them, `/memories forget N` deletes one, `/memories save` saves now. `memory_auto: off` turns it all off.
 - Stored on this computer in gemma's config folder (`mem0/`). Set `memory_qdrant_url` to share one store between computers.
