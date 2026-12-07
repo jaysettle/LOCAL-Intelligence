@@ -76,6 +76,15 @@ class Transcriber:
         except Exception:
             pass
         os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+        # Windows without Developer Mode: a screenful of "no symlinks" advice per
+        # model; the cache works anyway. Also huggingface_hub's warning that the
+        # progress bars we just turned off can't be turned on, and the
+        # unauthenticated-requests note (the models are public).
+        os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+        import warnings
+        warnings.filterwarnings("ignore", message=".*progress bars.*")
+        warnings.filterwarnings("ignore", message=".*cache-system uses symlinks.*")
+        logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
         from faster_whisper import WhisperModel
 
         if self.want_device in ("auto", "cuda") and _cuda_devices() > 0:

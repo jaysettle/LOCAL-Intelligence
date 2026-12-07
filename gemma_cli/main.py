@@ -35,7 +35,8 @@ from .config import load_config, write_default_config, apply_to_tools, CONFIG_PA
 from .render import Renderer
 from .sysprompt import build_system_prompt
 from .sessions import (
-    new_session_path, save_session, latest_session, load_session,
+    new_session_path, save_session, latest_session, load_session, mark_stopped, was_stopped,
+    CONTINUE_PROMPT,
     list_sessions, summarize,
 )
 
@@ -87,23 +88,33 @@ def _render_turn(cfg, messages, console, renderer, events, approver=None) -> Non
     bar = StatusBar(console, cfg) if approver is None else None
     use_bar = bar is not None and bar.enabled
     prev_whole = renderer.whole_lines
+    partial = []        # answer text since the last tool step, kept if Ctrl+C cuts it off
+
+    def _watch(evs):
+        for ev in evs:
+            if ev[0] == "text":
+                partial.append(str(ev[1]))
+            elif ev[0] in ("tool_start", "tool_result"):
+                partial.clear()
+            yield ev
+
     try:
         if use_bar:
             renderer.whole_lines = True  # a Live must only ever see whole lines above it
             with bar:
-                renderer.consume(events)
+                renderer.consume(_watch(events))
         else:
-            renderer.consume(events)
+            renderer.consume(_watch(events))
     except KeyboardInterrupt:
         try:
             events.close()  # closes the HTTP stream via the generator's finally/GC
         except Exception:
             pass
-        # Keep the transcript well-formed: the user message must not be left
-        # dangling without an assistant turn, or the next request is malformed.
-        if messages and messages[-1].get("role") == "user":
-            messages.append({"role": "assistant", "content": "(stopped by the user before finishing)"})
-        console.print("\n[dim]· stopped (Ctrl+C) — session kept; Ctrl+C again at the prompt to exit[/dim]")
+        # Keep the transcript well-formed (no dangling user message or unanswered
+        # tool call) and marked, so `gemma --cont` can pick the task back up.
+        mark_stopped(messages, "".join(partial))
+        console.print("\n[dim]· stopped (Ctrl+C) — session kept; Ctrl+C again at the prompt to exit; "
+                      "`gemma --cont` later picks it back up[/dim]")
     finally:
         renderer.whole_lines = prev_whole
 
@@ -711,7 +722,7 @@ def _memory_start(cfg, console):
     return rc
 
 
-def _repl_plain(cfg, messages, console, renderer, session_path, approver=None) -> int:
+def _repl_plain(cfg, messages, console, renderer, session_path, approver=None, cont=False) -> int:
     _banner(cfg, console)
     console.print("[dim]Type your message. /help for commands, /exit to quit.[/dim]\n")
     _preflight(cfg, console)
@@ -722,6 +733,10 @@ def _repl_plain(cfg, messages, console, renderer, session_path, approver=None) -
 
     show_line = bool(cfg.get("status_line", True)) and bool(getattr(console, "is_terminal", False))
     rc = _memory_start(cfg, console)
+    if cont:
+        console.print("[dim]the last task was stopped before it finished — continuing it[/dim]")
+        _run_once(cfg, messages, console, renderer, CONTINUE_PROMPT, approver=approver)
+        save_session(session_path, messages, cfg["model"])
     while True:
         if rc is not None:
             for note in rc.notices:
@@ -878,7 +893,7 @@ def _consume_plain(events, show_thinking=True, width=100) -> str:
     return "".join(answer)
 
 
-def _repl_interactive(cfg, messages, console, renderer, session_path, approver=None) -> int:
+def _repl_interactive(cfg, messages, console, renderer, session_path, approver=None, cont=False) -> int:
     import queue as _queue
     import threading
     from prompt_toolkit import PromptSession
@@ -931,6 +946,8 @@ def _repl_interactive(cfg, messages, console, renderer, session_path, approver=N
                 else:
                     events = run_turn(cfg, messages, text, image_paths=images, approver=approver, cancel=cancel)
                 _consume_plain(events, show_thinking=cfg.get("show_thinking", True))
+                if cancel.is_set():
+                    mark_stopped(messages)
             except Exception as e:
                 print(f"error: {e}", flush=True)
             finally:
@@ -942,6 +959,9 @@ def _repl_interactive(cfg, messages, console, renderer, session_path, approver=N
             work.task_done()
 
     threading.Thread(target=worker, daemon=True).start()
+    if cont:
+        print("the last task was stopped before it finished — continuing it", flush=True)
+        work.put((CONTINUE_PROMPT, None))
 
     kb = KeyBindings()
 
@@ -1047,8 +1067,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                              "slightly weaker on hard tasks. (Config: thinking: false.)")
     parser.add_argument("--verbose", action="store_true", help="Show full tool results, not previews.")
     parser.add_argument("--setup-config", action="store_true", help="Write a default config.yaml and exit.")
-    parser.add_argument("--resume", "--continue", dest="resume", action="store_true",
-                        help="Resume the most recent session in this folder.")
+    parser.add_argument("--resume", "--continue", "--cont", dest="resume", action="store_true",
+                        help="Resume the most recent session in this folder; if you stopped its last "
+                             "answer (Ctrl+C), carry on with that task right away.")
     parser.add_argument("--approve", choices=["none", "writes", "all"],
                         help="Require y/N approval before mutating actions (file writes/edits/deletes, shell).")
     parser.add_argument("--live", action="store_true",
@@ -1139,6 +1160,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     approve_mode = args.approve or cfg.get("approve", "none")
     approver = _make_approver(console) if approve_mode in ("writes", "all") else None
 
+    cont = bool(args.resume) and was_stopped(messages)   # --cont after a Ctrl+C: carry on
+
     if not repl_mode and inline_prompt:
         _run_once(cfg, messages, console, renderer, inline_prompt, images=args.image, approver=approver)
         save_session(session_path, messages, cfg["model"])
@@ -1154,11 +1177,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     want_live = args.live or cfg.get("live_repl", False)
     if want_live and is_tty and approver is None:
         try:
-            return _repl_interactive(cfg, messages, console, renderer, session_path, approver=approver)
+            return _repl_interactive(cfg, messages, console, renderer, session_path, approver=approver, cont=cont)
         finally:
             _memory_exit(console)
     try:
-        return _repl_plain(cfg, messages, console, renderer, session_path, approver=approver)
+        return _repl_plain(cfg, messages, console, renderer, session_path, approver=approver, cont=cont)
     finally:
         _memory_exit(console)
 
