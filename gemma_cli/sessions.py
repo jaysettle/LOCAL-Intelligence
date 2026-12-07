@@ -108,3 +108,48 @@ def summarize(path: Path, meta: Dict) -> str:
     preview = (first_user[:50] + "…") if len(first_user) > 50 else first_user
     updated = meta.get("updated", "?")
     return f"{path.name}  [{updated}]  {len(msgs)} msgs  {preview!r}"
+
+
+# --- a stopped task, and picking it back up (--cont) ---------------------------
+
+STOPPED = "(stopped by the user before finishing)"
+CONTINUE_PROMPT = ("Continue where you left off: finish what I asked for before you were stopped. "
+                   "Don't redo steps that already finished; check their results above.")
+
+
+def mark_stopped(messages: List[Dict], partial: str = "") -> None:
+    """Close an interrupted turn so the transcript stays valid and says so.
+
+    Tool calls the stop cut off get a "not run" result (OpenAI-style servers
+    reject a call without one), and the turn ends with an assistant message
+    holding whatever answer had streamed so far plus STOPPED."""
+    if not messages or messages[-1].get("role") == "system":
+        return
+    # tool calls in the last assistant message that never got a result
+    for i in range(len(messages) - 1, -1, -1):
+        m = messages[i]
+        if m.get("role") == "assistant":
+            if m.get("tool_calls"):
+                answered = sum(1 for x in messages[i + 1:] if x.get("role") == "tool")
+                for tc in m["tool_calls"][answered:]:
+                    messages.append({"role": "tool", "tool_name": (tc.get("function") or {}).get("name", ""),
+                                     "content": "(not run: stopped by the user)"})
+            break
+        if m.get("role") == "user":
+            break
+    last = messages[-1]
+    partial = (partial or "").strip()
+    if last.get("role") == "assistant" and not last.get("tool_calls"):
+        text = (last.get("content") or "").strip() or partial
+        if not text.endswith(STOPPED):
+            last["content"] = f"{text}\n\n{STOPPED}" if text else STOPPED
+        return
+    messages.append({"role": "assistant", "content": f"{partial}\n\n{STOPPED}" if partial else STOPPED})
+
+
+def was_stopped(messages: List[Dict]) -> bool:
+    """Did the conversation end on a turn the user stopped?"""
+    if not messages:
+        return False
+    last = messages[-1]
+    return last.get("role") == "assistant" and (last.get("content") or "").rstrip().endswith(STOPPED)

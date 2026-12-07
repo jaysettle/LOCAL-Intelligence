@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.17.1
+
+- `gemma --cont` (same as --resume/--continue): if you stopped the last answer with Ctrl+C (or Esc in --live), gemma reopens that session and carries on with the task right away, without redoing the steps that already finished. Ctrl+C now keeps the part of the answer already written, and tool calls the stop cut off are recorded as not run.
+- Voice on Windows: no more screens of Hugging Face warnings (symlinks, progress bars) while the speech model loads.
+
 ## 0.17.0
 
 - Models served by llama.cpp's llama-server (or LM Studio, vLLM, any OpenAI-compatible server), not just Ollama: `--api openai --url http://HOST:PORT` (or `api: openai` and `ollama_url` in the config, or `GEMMA_API=openai`). Useful when a new model runs in llama.cpp before Ollama supports it. Every tool works, including view_image, and long-term memory uses the same server. The context size is read from the server.
