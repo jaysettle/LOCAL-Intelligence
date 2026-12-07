@@ -64,6 +64,36 @@ def audio_clip(samples, sample_rate: int):
         return wav_bytes(samples, sample_rate), "wav", "audio/wav"
 
 
+MAX_IMAGES = 4
+MAX_IMAGE_BYTES = 15 * 1024 * 1024
+
+
+def save_images(data_urls) -> List[str]:
+    """Images from the phone (data: URLs) -> temporary files for the turn.
+    Anything that isn't a base64 image, or is too big, is dropped."""
+    import base64
+    import binascii
+    import tempfile
+    paths: List[str] = []
+    for url in (data_urls if isinstance(data_urls, list) else [])[:MAX_IMAGES]:
+        if not isinstance(url, str) or not url.startswith("data:image/") or ";base64," not in url:
+            continue
+        head, b64 = url.split(",", 1)
+        ext = head[len("data:image/"):].split(";", 1)[0].lower()
+        ext = {"jpeg": "jpg", "png": "png", "webp": "webp", "gif": "gif"}.get(ext)
+        if ext is None or len(b64) > MAX_IMAGE_BYTES * 4 // 3 + 4:
+            continue
+        try:
+            raw = base64.b64decode(b64, validate=True)
+        except (binascii.Error, ValueError):
+            continue
+        fd, path = tempfile.mkstemp(prefix="gemma-phone-", suffix="." + ext)
+        with open(fd, "wb") as f:
+            f.write(raw)
+        paths.append(path)
+    return paths
+
+
 class Hub:
     """What the page and the session share: queued prompts from the phone,
     events going out to every open page, audio clips, pending approvals."""
@@ -80,6 +110,7 @@ class Hub:
         self.state: Dict[str, Any] = {"busy": False, "mic": False, "tts": False, "folder": "", "model": ""}
         self.cancel: Optional[threading.Event] = None
         self.transcribe: Optional[Callable[[bytes], str]] = None
+        self.on_settings: Optional[Callable[[Dict[str, Any]], None]] = None
 
     # --- events out -------------------------------------------------------
     def subscribe(self) -> "queue.Queue[str]":
@@ -188,10 +219,14 @@ def _handler(hub: Hub):
                 except ValueError:
                     d = {}
                 text = (d.get("text") or "").strip()
-                if text:
+                images = save_images(d.get("images"))
+                if text or images:
+                    item = {"text": text, "spoken": bool(d.get("spoken"))}
+                    if images:
+                        item["images"] = images
                     # spoken: from hands-free conversation, so ask for a short spoken answer
-                    hub.prompts.put({"text": text, "spoken": bool(d.get("spoken"))})
-                self._json({"queued": bool(text)})
+                    hub.prompts.put(item)
+                self._json({"queued": bool(text or images)})
             elif path == "/stop":
                 if hub.cancel is not None:
                     hub.cancel.set()
@@ -206,6 +241,20 @@ def _handler(hub: Hub):
                     slot["ok"] = bool(d.get("ok"))
                     slot["event"].set()
                 self._json({"ok": bool(slot)})
+            elif path == "/settings":
+                try:
+                    d = json.loads(self._body() or b"{}")
+                except ValueError:
+                    d = {}
+                changed = {}
+                if isinstance(d.get("thinking"), bool) and "thinking" in hub.state:
+                    changed["thinking"] = d["thinking"]
+                if changed:
+                    hub.state.update(changed)
+                    if hub.on_settings is not None:
+                        hub.on_settings(changed)
+                    hub.publish({"type": "settings", **changed})
+                self._json({"ok": True, **changed})
             elif path == "/transcribe":
                 data = self._body()
                 if hub.transcribe is None:

@@ -109,3 +109,13 @@ gemma remembers facts across sessions with [mem0](https://github.com/mem0ai/mem0
 - **Saving** uses the chat model, which is slow on a big local model and pushes your conversation out of its cache. So it waits until you've been quiet for 2 minutes (`memory_idle_s`) or the session ends (Ctrl+C skips; the exchanges are saved next time).
 - `/memories` lists them, `/memories forget N` deletes one, `/memories save` saves now. `memory_auto: off` turns it all off.
 - Stored on this computer in gemma's config folder (`mem0/`). Set `memory_qdrant_url` to share one store between computers.
+
+## Other model servers (llama.cpp)
+
+gemma talks to Ollama by default. To use a model served by llama.cpp's `llama-server` (or LM Studio, vLLM, anything OpenAI-compatible), point it there:
+
+```
+gemma --api openai --url http://127.0.0.1:8081 --model my-model
+```
+
+or put `api: openai` and `ollama_url: http://127.0.0.1:8081` in the config. Start llama-server with `--jinja` so tools work; the context size comes from the server's `-c`. The server can be on another computer (over Tailscale, say); a llama-server started with `-np 1` holds one conversation at a time, so two computers sharing it make it reread each conversation when they take turns.

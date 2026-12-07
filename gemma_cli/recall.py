@@ -103,27 +103,36 @@ class Recall:
             else:
                 store_dir().mkdir(parents=True, exist_ok=True)
                 vs.update(path=str(store_dir() / "qdrant"), on_disk=True)
+            from . import backend
+            llm_model = self.cfg.get("memory_model") or self.cfg.get("model")
+            openai_api = backend.is_openai(self.cfg)
+            if openai_api:      # llama-server & co.: mem0's OpenAI client, pointed here
+                llm = {"provider": "openai", "config": {
+                    "model": llm_model, "openai_base_url": url + "/v1", "api_key": "not-needed",
+                    "temperature": 0.1, "max_tokens": 1500}}
+            else:
+                llm = {"provider": "ollama", "config": {
+                    "model": llm_model, "ollama_base_url": url, "temperature": 0.1, "max_tokens": 1500}}
             m = Memory.from_config({
-                "llm": {"provider": "ollama", "config": {
-                    "model": self.cfg.get("memory_model") or self.cfg.get("model"),
-                    "ollama_base_url": url, "temperature": 0.1, "max_tokens": 1500}},
+                "llm": llm,
                 "embedder": embedder,
                 "vector_store": {"provider": "qdrant", "config": vs},
                 "history_db_path": str(store_dir() / "history.db"),
             })
-            chat = m.llm.client.chat
-            num_ctx = int(self.cfg.get("num_ctx", 32768) or 32768)
-            keep_alive = self.cfg.get("keep_alive", "30m")
+            if not openai_api:
+                chat = m.llm.client.chat
+                num_ctx = int(self.cfg.get("num_ctx", 32768) or 32768)
+                keep_alive = self.cfg.get("keep_alive", "30m")
 
-            def chat_same_ctx(**kw):
-                # Same context size as gemma's own calls (else Ollama reloads the
-                # model), and no thinking: fact extraction doesn't need it.
-                kw["think"] = False
-                kw.setdefault("options", {})["num_ctx"] = num_ctx
-                kw.setdefault("keep_alive", keep_alive)
-                return chat(**kw)
+                def chat_same_ctx(**kw):
+                    # Same context size as gemma's own calls (else Ollama reloads the
+                    # model), and no thinking: fact extraction doesn't need it.
+                    kw["think"] = False
+                    kw.setdefault("options", {})["num_ctx"] = num_ctx
+                    kw.setdefault("keep_alive", keep_alive)
+                    return chat(**kw)
 
-            m.llm.client.chat = chat_same_ctx
+                m.llm.client.chat = chat_same_ctx
             self._mem = m
             self._carry_over(m, collection)
         except Exception as e:

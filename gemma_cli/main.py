@@ -41,18 +41,29 @@ from .sessions import (
 
 
 def _preflight(cfg: Dict, console: Console) -> None:
-    """Warn early if Ollama or the model isn't available (non-fatal)."""
-    import requests
+    """Warn early if the model server or the model isn't available (non-fatal).
+    With an OpenAI-compatible server, also take its context size: it is fixed
+    when the server starts, and the context meter and compaction need it."""
+    from . import backend
     try:
-        r = requests.get(f"{cfg['ollama_url'].rstrip('/')}/api/tags", timeout=5)
-        r.raise_for_status()
-        models = [m.get("name", "") for m in r.json().get("models", [])]
-        if cfg["model"] not in models:
+        models = backend.list_models(cfg)
+        if backend.is_openai(cfg):
+            n = backend.server_context(cfg)
+            if n and n != int(cfg.get("num_ctx") or 0):
+                cfg["num_ctx"] = n
+            if models and cfg["model"] not in models:
+                console.print(f"[yellow]Note:[/yellow] the server at {cfg['ollama_url']} has "
+                              f"[bold]{', '.join(models)}[/bold], not {cfg['model']}.")
+        elif cfg["model"] not in models:
             console.print(
                 f"[yellow]Note:[/yellow] model [bold]{cfg['model']}[/bold] not found in Ollama. "
                 f"Pull it with: [bold]ollama pull {cfg['model']}[/bold]"
             )
     except Exception:
+        if backend.is_openai(cfg):
+            console.print(f"[yellow]Note:[/yellow] couldn't reach the model server at {cfg['ollama_url']}. "
+                          "Start it before chatting.")
+            return
         console.print(
             f"[yellow]Note:[/yellow] couldn't reach Ollama at {cfg['ollama_url']}. "
             "Start it (ollama serve / the Ollama app) before chatting."
@@ -1028,6 +1039,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("-i", "--image", action="append", help="Attach an image file (repeatable). Use with -p.")
     parser.add_argument("--model", help="Override the model (e.g. gemma4:12b, gemma4:e4b).")
     parser.add_argument("--num-ctx", type=int, help="Override context window size.")
+    parser.add_argument("--api", choices=["ollama", "openai"],
+                        help="Model server kind: ollama (default) or openai (llama.cpp's llama-server, LM Studio, vLLM).")
+    parser.add_argument("--url", help="Override the model server address (ollama_url).")
     parser.add_argument("--searxng-url", help="Override the SearXNG base URL.")
     parser.add_argument("--no-thinking", action="store_true", help="Don't generate the model's reasoning at all — much faster on small GPUs; "
                              "slightly weaker on hard tasks. (Config: thinking: false.)")
@@ -1096,6 +1110,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     overrides = {
         "model": args.model,
         "num_ctx": args.num_ctx,
+        "api": args.api,
+        "ollama_url": args.url,
         "searxng_url": args.searxng_url,
     }
     if args.no_thinking:
