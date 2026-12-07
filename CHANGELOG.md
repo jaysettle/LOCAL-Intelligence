@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.0
+
+- Models served by llama.cpp's llama-server (or LM Studio, vLLM, any OpenAI-compatible server), not just Ollama: `--api openai --url http://HOST:PORT` (or `api: openai` and `ollama_url` in the config, or `GEMMA_API=openai`). Useful when a new model runs in llama.cpp before Ollama supports it. Every tool works, including view_image, and long-term memory uses the same server. The context size is read from the server.
+- /remote: a 🧠 button turns thinking on or off from the phone, and 💭 shows or hides the model's thinking.
+- /remote: send pictures from the phone with 📎, drag and drop, or paste (up to 4, shrunk to 2048 px before sending).
+
 ## 0.16.1
 
 - Fix: long-term memory could make every reply take minutes. Its search model ran in Ollama, and on a computer near its memory limit loading it made Ollama unload the chat model, which then reread the whole conversation before answering (past the 10-minute limit for a long one). Memory search now runs inside gemma on the CPU (fastembed, bge-small, about 70 MB downloaded once), so Ollama only ever holds the chat model. Memories saved with 0.16.0 are carried over automatically. `memory_embedder: ollama` brings back the old behavior.

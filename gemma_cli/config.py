@@ -30,6 +30,9 @@ DEFAULTS: Dict[str, Any] = {
     # Ollama listens on IPv4 only, and every new connection then waits ~2 s for
     # the refusal before falling back (measured: 2.05 s vs 0.01 s per request).
     "ollama_url": "http://127.0.0.1:11434",
+    # "ollama", or "openai" for an OpenAI-compatible server (llama.cpp's
+    # llama-server, LM Studio, vLLM); ollama_url is then that server's address.
+    "api": "ollama",
     "searxng_url": "http://localhost:8899",
     "keep_alive": "30m",
     "max_tool_iterations": 25,
@@ -131,6 +134,7 @@ _ENV_MAP = {
     "GEMMA_MODEL": ("model", str),
     "GEMMA_NUM_CTX": ("num_ctx", int),
     "GEMMA_OLLAMA_URL": ("ollama_url", str),
+    "GEMMA_API": ("api", str),
     "GEMMA_SEARXNG_URL": ("searxng_url", str),
     "GEMMA_KEEP_ALIVE": ("keep_alive", str),
     "GEMMA_MAX_TOOL_ITERATIONS": ("max_tool_iterations", int),

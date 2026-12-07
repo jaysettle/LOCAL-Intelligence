@@ -73,6 +73,37 @@ def test_send_queues_a_prompt_and_approve_answers(server):
     assert result["ok"] is True
 
 
+def test_send_with_images_saves_them_for_the_turn(server):
+    import base64, os
+    hub, base = server
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\nfake").decode()
+    body = {"text": "", "images": ["data:image/png;base64," + png, "data:text/html;base64,PGI+",
+                                   "data:image/jpeg;base64,!!not base64!!"]}
+    assert json.loads(_req(base + "/send", json.dumps(body).encode(), hub.key).read()) == {"queued": True}
+    item = hub.prompts.get(timeout=1)
+    assert item["text"] == "" and len(item["images"]) == 1      # the non-image and the broken one are dropped
+    path = item["images"][0]
+    try:
+        assert path.endswith(".png") and open(path, "rb").read().startswith(b"\x89PNG")
+    finally:
+        os.remove(path)
+
+
+def test_thinking_switch_from_the_phone(server):
+    hub, base = server
+    # a session that doesn't offer the switch ignores it
+    assert json.loads(_req(base + "/settings", json.dumps({"thinking": True}).encode(), hub.key).read()) == {"ok": True}
+    seen = []
+    hub.state["thinking"] = False
+    hub.on_settings = seen.append
+    out = json.loads(_req(base + "/settings", json.dumps({"thinking": True}).encode(), hub.key).read())
+    assert out == {"ok": True, "thinking": True}
+    assert hub.state["thinking"] is True and seen == [{"thinking": True}]
+    # anything but a real true/false is ignored
+    _req(base + "/settings", json.dumps({"thinking": "yes"}).encode(), hub.key)
+    assert hub.state["thinking"] is True and len(seen) == 1
+
+
 def test_events_start_with_the_conversation(server):
     hub, base = server
     r = _req(base + "/events", cookie=hub.key)

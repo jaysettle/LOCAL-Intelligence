@@ -70,6 +70,18 @@ textarea { flex: 1; min-width: 0; resize: none; max-height: 30vh; border: 1px so
 #talk.on.hearing { box-shadow: 0 0 0 5px color-mix(in srgb, var(--ok) 35%, transparent); }
 #stop { background: var(--bad); }
 .hint { text-align: center; font-size: 12px; color: var(--muted); padding: 0 0 4px; min-height: 1em; }
+.think { align-self: flex-start; max-width: 92%; font-size: 13px; color: var(--muted); border-left: 2px solid var(--line); padding: 2px 8px; }
+.think summary { cursor: pointer; list-style: none; } .think summary::-webkit-details-marker { display: none; }
+.think summary::before { content: "▸ "; } .think[open] summary::before { content: "▾ "; }
+.think .body { white-space: pre-wrap; margin-top: 4px; max-height: 40vh; overflow-y: auto; }
+.msg.you .pics { font-size: 12px; opacity: .8; margin-top: 4px; }
+#tray { display: flex; gap: 8px; padding: 6px max(10px, env(safe-area-inset-left)); overflow-x: auto; background: var(--panel); border-top: 1px solid var(--line); }
+#tray .pic { position: relative; flex: none; }
+#tray img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+#tray .x { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: var(--bad); color: #fff; font-size: 13px; line-height: 22px; padding: 0; }
+#attach { background: var(--panel); color: var(--fg); border: 1px solid var(--line); }
+body.drop::after { content: "Drop images to attach"; position: fixed; inset: 0; display: grid; place-items: center; font-size: 22px;
+  background: color-mix(in srgb, var(--accent) 25%, transparent); border: 3px dashed var(--accent); pointer-events: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>
 </head>
@@ -78,11 +90,16 @@ textarea { flex: 1; min-width: 0; resize: none; max-height: 30vh; border: 1px so
   <span class="dot" id="dot" title="connection"></span>
   <div class="where"><div class="folder" id="folder">connecting…</div><div class="model" id="model"></div>
     <div class="ctx" id="ctx" hidden><span class="bar"><span class="fill" id="ctxfill"></span></span><span id="ctxtext"></span></div></div>
+  <button class="iconbtn" id="think" aria-pressed="false" title="thinking: slower, but works things out first" hidden>🧠</button>
+  <button class="iconbtn" id="showthink" aria-pressed="true" title="show the model's thinking" hidden>💭</button>
   <button class="iconbtn" id="speak" aria-pressed="true" title="read answers aloud">🔊</button>
 </header>
 <main id="log" aria-live="polite"></main>
 <div class="hint" id="hint"></div>
+<div id="tray" hidden></div>
 <footer>
+  <button class="round" id="attach" title="attach images">📎</button>
+  <input type="file" id="file" accept="image/*" multiple hidden>
   <textarea id="text" rows="1" placeholder="Message gemma"></textarea>
   <button class="round" id="talk" title="conversation: just talk, it answers out loud" hidden>💬</button>
   <button class="round" id="mic" title="hold to talk" hidden>🎙</button>
@@ -116,7 +133,10 @@ function add(cls, html) {
   if (stick) log.scrollTop = log.scrollHeight;
   return el;
 }
-function you(t) { bot = null; add("msg you", esc(t)); }
+function you(t, pics) {
+  bot = null;
+  add("msg you", esc(t) + (pics ? "<div class='pics'>🖼 " + pics + (pics > 1 ? " images" : " image") + "</div>" : ""));
+}
 function botAppend(t) {
   const stick = atBottom();
   if (!bot) { bot = add("msg bot", ""); botText = ""; }
@@ -190,6 +210,45 @@ function showCtx(used, total) {
     " · " + kTok(Math.max(0, total - used)) + " left";
 }
 
+// --- thinking on/off (the whole session's setting, from the next message) ---------
+function showThinking(on) {
+  const b = $("think");
+  b.hidden = $("showthink").hidden = on === undefined || on === null;
+  b.setAttribute("aria-pressed", on ? "true" : "false");
+}
+// The model's reasoning, as it arrives, in a block that folds away; 💭 picks
+// whether new blocks start open (kept on this phone).
+let showThink = true, thinkEl = null, thinkStart = 0;
+try { showThink = localStorage.getItem("showthink") !== "0"; } catch (e) {}
+$("showthink").setAttribute("aria-pressed", String(showThink));
+$("showthink").onclick = () => {
+  showThink = !showThink; $("showthink").setAttribute("aria-pressed", String(showThink));
+  try { localStorage.setItem("showthink", showThink ? "1" : "0"); } catch (e) {}
+  log.querySelectorAll("details.think").forEach(d => d.open = showThink);
+};
+function thinkAppend(t) {
+  const stick = atBottom();
+  if (!thinkEl) {
+    bot = null; thinkStart = Date.now();
+    thinkEl = add("think", "");
+    thinkEl.outerHTML = "<details class='think'" + (showThink ? " open" : "") + "><summary>thinking…</summary><div class='body'></div></details>";
+    thinkEl = log.lastElementChild;
+  }
+  const body = thinkEl.querySelector(".body");
+  body.textContent += t; body.scrollTop = body.scrollHeight;
+  if (stick) log.scrollTop = log.scrollHeight;
+}
+function thinkDone() {
+  if (!thinkEl) return;
+  thinkEl.querySelector("summary").textContent = "thought for " + Math.max(1, Math.round((Date.now() - thinkStart) / 1000)) + "s";
+  thinkEl = null;
+}
+$("think").onclick = () => {
+  const on = $("think").getAttribute("aria-pressed") !== "true";
+  showThinking(on);
+  fetch("settings", { method: "POST", body: JSON.stringify({ thinking: on }) });
+};
+
 // --- events from the session ----------------------------------------------------
 function connect() {
   const es = new EventSource("events");
@@ -206,17 +265,20 @@ function connect() {
         $("mic").hidden = !micOK || conv; $("talk").hidden = !micOK;
         setBusy(!!ev.busy);
         showCtx(ev.ctx_used, ev.ctx_total);
+        showThinking(ev.thinking);
         log.scrollTop = log.scrollHeight;
         break;
-      case "user": you(ev.text); hush(); break;
-      case "busy": setBusy(ev.busy); if (!ev.busy) bot = null; break;
-      case "text": botAppend(ev.text); break;
+      case "user": thinkDone(); you(ev.text, ev.images); hush(); break;
+      case "busy": setBusy(ev.busy); if (!ev.busy) { bot = null; thinkDone(); } break;
+      case "text": thinkDone(); botAppend(ev.text); break;
       case "tool_start": bot = null; add("tool", "▸ " + esc(ev.name + " " + (ev.preview || ""))); break;
       case "tool_result": { const t = log.querySelector(".tool:last-of-type"); if (t) t.classList.add("done"); break; }
       case "notice": add("note", esc(ev.text)); break;
       case "error": add("note err", esc(ev.text)); break;
       case "say": say(ev); break;
       case "ctx": showCtx(ev.used, ev.total); break;
+      case "settings": showThinking(ev.thinking); break;
+      case "think": thinkAppend(ev.text); break;
       case "approve": {
         const card = add("approve", "<div><strong>Approve " + esc(ev.name) + "?</strong></div><div class='what'>" + esc(ev.preview || "") +
           "</div><div class='row'><button class='yes'>Approve</button><button class='no'>Deny</button></div>");
@@ -237,10 +299,62 @@ connect();
 
 // --- sending -----------------------------------------------------------------------
 async function send(text, spoken) {
-  text = (text || "").trim(); if (!text) return;
+  text = (text || "").trim();
+  const images = pending.splice(0); drawTray();
+  if (!text && !images.length) return;
   unlock();
-  await fetch("send", { method: "POST", body: JSON.stringify({ text, spoken: !!spoken }) });
+  await fetch("send", { method: "POST", body: JSON.stringify({ text, spoken: !!spoken, images }) });
 }
+
+// --- images: 📎, drag and drop, or paste ----------------------------------------------
+// Shrunk on the phone to at most 2048 px as JPEG: a quicker upload, and iPhone
+// photos (HEIC) arrive as something the computer can read.
+let pending = [];
+function drawTray() {
+  const tray = $("tray"); tray.hidden = !pending.length; tray.innerHTML = "";
+  pending.forEach((src, i) => {
+    const d = document.createElement("div"); d.className = "pic";
+    d.innerHTML = "<img alt='attached image'><button class='x' title='remove'>✕</button>";
+    d.querySelector("img").src = src;
+    d.querySelector(".x").onclick = () => { pending.splice(i, 1); drawTray(); };
+    tray.appendChild(d);
+  });
+}
+function shrink(file) {
+  return new Promise((ok, bad) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); ok(c.toDataURL("image/jpeg", 0.88));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); bad(new Error("not an image this browser can open")); };
+    img.src = url;
+  });
+}
+async function addFiles(files) {
+  for (const f of Array.from(files || [])) {
+    if (!f.type.startsWith("image/") || pending.length >= 4) continue;
+    try { pending.push(await shrink(f)); } catch (e) { add("note err", esc(f.name + ": " + e.message)); }
+  }
+  drawTray();
+}
+$("attach").onclick = () => $("file").click();
+$("file").onchange = (e) => { addFiles(e.target.files); e.target.value = ""; };
+let dragDepth = 0;
+document.addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; document.body.classList.add("drop"); });
+document.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("drop"); } });
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove("drop");
+  addFiles(e.dataTransfer && e.dataTransfer.files);
+});
+document.addEventListener("paste", (e) => {
+  const files = Array.from((e.clipboardData && e.clipboardData.files) || []).filter(f => f.type.startsWith("image/"));
+  if (files.length) { e.preventDefault(); addFiles(files); }
+});
 $("send").onclick = () => { const t = $("text").value; $("text").value = ""; grow(); send(t); };
 $("stop").onclick = () => { hush(); fetch("stop", { method: "POST" }); };
 $("text").addEventListener("keydown", (e) => {

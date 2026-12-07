@@ -140,8 +140,8 @@ def _ask_ollama(cfg: Dict[str, Any], state: Any, q: Dict[str, Any]) -> Answer:
         # num_ctx must match the chat's, or Ollama reloads the model for this call
         "options": {"num_predict": 3, "temperature": 0, "num_ctx": int(cfg.get("num_ctx", 32768))},
     }
-    url = f"{cfg['ollama_url'].rstrip('/')}/api/chat"
-    resp = requests.post(url, json=payload, timeout=float(cfg.get("decide_timeout", 60)))
+    from . import backend
+    resp = backend.post_chat(cfg, payload, stream=False, timeout=float(cfg.get("decide_timeout", 60)))
     resp.raise_for_status()
     positions = resp.json().get("logprobs") or []
     if not positions:

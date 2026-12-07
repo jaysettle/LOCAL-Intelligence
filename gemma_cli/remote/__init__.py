@@ -183,6 +183,15 @@ def run_remote(cfg, console, messages, save: Callable[[], None],
     hub.state.update(folder=os.getcwd(), model=str(cfg.get("model", "")).removesuffix(":latest"))
     from ..agent import USAGE
     hub.state.update(ctx_used=USAGE.get("ctx_tokens") or 0, ctx_total=int(cfg.get("num_ctx", 32768) or 32768))
+    hub.state["thinking"] = bool(cfg.get("thinking", True))
+
+    def on_settings(changed) -> None:
+        """The phone's thinking switch: the session's setting, from the next turn."""
+        if "thinking" in changed:
+            cfg["thinking"] = bool(changed["thinking"])
+            console.print(f"[dim]thinking {'on' if cfg['thinking'] else 'off'} (from the phone)[/dim]")
+
+    hub.on_settings = on_settings
 
     def publish_ctx() -> None:
         """Context used/left on the phone; changes after each model call."""
@@ -244,7 +253,9 @@ def run_remote(cfg, console, messages, save: Callable[[], None],
         try:
             for ev in events:
                 kind, data = ev[0], ev[1]
-                if kind == "text":
+                if kind == "think":
+                    hub.publish({"type": "think", "text": data})
+                elif kind == "text":
                     hub.publish({"type": "text", "text": data})
                     speech.feed(data)
                 elif kind == "tool_start":
@@ -269,11 +280,13 @@ def run_remote(cfg, console, messages, save: Callable[[], None],
                     item = hub.prompts.get(timeout=0.1)
                 except queue.Empty:
                     continue
-                text = item["text"]
+                images = item.get("images") or []
+                text = item["text"] or ("What's in this image?" if len(images) == 1 else "What's in these images?")
                 style = cfg.get("voice_reply_style") if item.get("spoken") else None
                 prompt = f"{text}\n\n({style})" if style else text
-                console.print(f"[bold cyan]phone >[/bold cyan] {text}", highlight=False)
-                hub.publish({"type": "user", "text": text})
+                pics = f" [dim]({len(images)} image{'s' if len(images) > 1 else ''})[/dim]" if images else ""
+                console.print(f"[bold cyan]phone >[/bold cyan] {text}{pics}", highlight=False)
+                hub.publish({"type": "user", "text": text, "images": len(images)})
                 hub.state["busy"] = True
                 hub.publish({"type": "busy", "busy": True})
                 speech.new_turn()
@@ -282,8 +295,14 @@ def run_remote(cfg, console, messages, save: Callable[[], None],
                 appr = phone_approver if approver else None
                 try:
                     with keys.suspended():
-                        render(tee(run_turn(cfg, messages, prompt, approver=appr, cancel=cancel)), appr)
+                        render(tee(run_turn(cfg, messages, prompt, image_paths=images or None,
+                                           approver=appr, cancel=cancel)), appr)
                 finally:
+                    for path in images:         # already sent to the model
+                        try:
+                            os.remove(path)
+                        except OSError:
+                            pass
                     speech.finish()
                     publish_ctx()
                     save()

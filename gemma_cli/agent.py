@@ -28,6 +28,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import requests
 
+from . import backend
 from .tools import OLLAMA_TOOLS, execute_tool
 from .tools.image_tools import encode_user_images
 
@@ -92,7 +93,6 @@ def _chat_once(cfg: Dict[str, Any], messages: List[Dict], model: str, on_token=N
 
     `on_token` receives text as it arrives, so a caller can show progress.
     """
-    url = f"{cfg['ollama_url'].rstrip('/')}/api/chat"
     payload = {
         "model": model,
         "messages": messages,
@@ -102,7 +102,7 @@ def _chat_once(cfg: Dict[str, Any], messages: List[Dict], model: str, on_token=N
     }
     if not cfg.get("thinking", True):
         payload["think"] = False
-    resp = requests.post(url, json=payload, stream=True, timeout=int(cfg.get("timeout", 600)))
+    resp = backend.post_chat(cfg, payload, stream=True, timeout=int(cfg.get("timeout", 600)))
     resp.raise_for_status()
 
     parts: List[str] = []
@@ -151,11 +151,9 @@ def warm_up(cfg: Dict[str, Any], messages: List[Dict]) -> Optional["threading.Th
     }
     if not cfg.get("thinking", True):
         payload["think"] = False
-    url = f"{cfg['ollama_url'].rstrip('/')}/api/chat"
-
     def run():
         try:
-            requests.post(url, json=payload, timeout=int(cfg.get("timeout", 600)))
+            backend.post_chat(cfg, payload, stream=False, timeout=int(cfg.get("timeout", 600)))
         except Exception:
             pass
 
@@ -357,7 +355,6 @@ def _run_turn(
     if notice:
         yield ("notice", notice)
 
-    url = f"{cfg['ollama_url'].rstrip('/')}/api/chat"
     max_iters = int(max_iters if max_iters is not None else cfg.get("max_tool_iterations", 25))
     tools = OLLAMA_TOOLS if tools is None else tools
     # Only ever SEND the field when disabling: models without a thinking mode
@@ -386,13 +383,14 @@ def _run_turn(
         tool_calls: List[Dict] = []
 
         try:
-            resp = requests.post(url, json=payload, stream=True, timeout=int(cfg.get("timeout", 600)))
+            resp = backend.post_chat(cfg, payload, stream=True, timeout=int(cfg.get("timeout", 600)))
             resp.raise_for_status()
         except requests.exceptions.ConnectionError:
-            yield ("error", f"Cannot reach Ollama at {cfg['ollama_url']}. Is it running? (Try: ollama serve)")
+            hint = "Is it running?" if backend.is_openai(cfg) else "Is it running? (Try: ollama serve)"
+            yield ("error", f"Cannot reach {backend.server_name(cfg)} at {cfg['ollama_url']}. {hint}")
             return
         except Exception as e:
-            yield ("error", f"Ollama request failed: {e}")
+            yield ("error", f"{backend.server_name(cfg)} request failed: {e}")
             return
 
         try:

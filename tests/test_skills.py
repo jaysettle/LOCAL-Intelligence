@@ -396,7 +396,7 @@ def test_chat_once_streams_so_the_timeout_means_gap_between_chunks(monkeypatch):
 
 def test_chat_once_reports_progress():
     import json as _json
-    from gemma_cli import agent
+    from gemma_cli import agent, backend
 
     class FakeResp:
         def raise_for_status(self): pass
@@ -407,12 +407,12 @@ def test_chat_once_reports_progress():
     seen = []
     import types
     fake_requests = types.SimpleNamespace(post=lambda *a, **k: FakeResp())
-    original = agent.requests
-    agent.requests = fake_requests
+    original = backend.requests          # model calls go through gemma_cli.backend
+    backend.requests = fake_requests
     try:
         agent._chat_once({"ollama_url": "http://x", "model": "m"}, [], "m", on_token=seen.append)
     finally:
-        agent.requests = original
+        backend.requests = original
     assert seen == ["abc"]
 
 
